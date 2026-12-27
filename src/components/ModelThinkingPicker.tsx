@@ -7,10 +7,9 @@ import { useTranslation } from "react-i18next";
 import {
   Button,
   IconButton,
-  ReasoningPicker,
   Select,
-  type ReasoningOption,
   type SelectGroup,
+  type SelectOption,
 } from "midou-ui";
 import { isImageModel, isSpeechModel } from "../lib/capabilities";
 import { shortModel } from "../lib/format";
@@ -121,15 +120,12 @@ export function ModelThinkingPicker({
   };
 
   const currentLevel = thinkingLevelFromSettings(thinkingMode, reasoningEffort);
-  const reasoningOptions = useMemo<Array<ReasoningOption<ThinkingLevel>>>(
-    () =>
-      THINKING_LEVELS.map((lv) => ({
-        value: lv.id,
-        label: lv.label,
-        description: lv.detail,
-        level: lv.index as 0 | 1 | 2 | 3 | 4,
-      })),
-    [],
+  // 思考等级与模型同用 Select。Select 的选项行是单行、右侧 meta 槽只放
+  // 量化规格这类短信息，装不下整句档位说明，故弹层只列档位名；menuWidth
+  // 与模型一致取 280。
+  const reasoningOptions = useMemo<SelectOption<ThinkingLevel>[]>(
+    () => THINKING_LEVELS.map((lv) => ({ value: lv.id, label: lv.label })),
+    [t],
   );
 
   return (
@@ -169,10 +165,14 @@ export function ModelThinkingPicker({
         label={t("chat.generationParams")}
         onClick={onOpenParams}
       />
-      <ReasoningPicker
+      <Select<ThinkingLevel>
         value={currentLevel}
         options={reasoningOptions}
+        icon={currentLevel === "xhigh" ? "sparkles" : "spark"}
+        size="sm"
         direction="up"
+        align="right"
+        menuWidth={280}
         onChange={(next) => {
           const settings = thinkingLevelToSettings(next);
           onThinkingChange(settings.mode, settings.effort);
