@@ -60,7 +60,6 @@ export default {
 
   // Model row
   sharedTag: "Shared",
-  dimmedTag: "Dimmed",
   inUse: "In use",
   imageDefaultTag: "Drawing default",
   lastUsed: "Last used",
@@ -78,7 +77,6 @@ export default {
   moreActions: "More actions",
   copyModelId: "Copy model ID",
   dflashDraftHead: "DFlash2 draft head",
-  dimInList: "Dim in list",
   deleteModel: "Delete model",
   engineLabel: "Engine",
   running: "Running",

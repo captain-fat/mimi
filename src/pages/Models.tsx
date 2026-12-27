@@ -124,7 +124,6 @@ export function ModelsPage() {
   const [draftTarget, setDraftTarget] = useState<ModelPair | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ModelPair | null>(null);
   const [switchTarget, setSwitchTarget] = useState<ModelPair | null>(null);
-  const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
@@ -277,16 +276,6 @@ export function ModelsPage() {
     } finally {
       setBusy(null);
     }
-  };
-
-  const toggleHidden = (pair: ModelPair) => {
-    const key = keyOf(pair.engine.id, pair.model.id);
-    setHidden((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
   };
 
   return (
@@ -486,7 +475,6 @@ export function ModelsPage() {
                               pair.model.capabilities.includes("image") &&
                               pair.engine.imageModel === pair.model.id
                             }
-                            hidden={hidden.has(key)}
                             onToggle={() => setExpanded(open ? null : key)}
                           />
                           <Collapsible open={open}>
@@ -496,7 +484,6 @@ export function ModelsPage() {
                               busy={busy === `use:${pair.engine.id}:${pair.model.id}`}
                               onUse={() => void useModel(pair.engine, pair.model)}
                               onReveal={() => void api.revealPath(pair.model.path)}
-                              onToggleHidden={() => toggleHidden(pair)}
                               onDelete={() => setDeleteTarget(pair)}
                               onSettings={() => setSettingsTarget(pair)}
                               onDraft={
@@ -678,7 +665,6 @@ function ModelRowView({
   current,
   loaded,
   imageDefault,
-  hidden,
   onToggle,
 }: {
   pair: ModelPair;
@@ -688,7 +674,6 @@ function ModelRowView({
   current: boolean;
   loaded: boolean;
   imageDefault: boolean;
-  hidden: boolean;
   onToggle: () => void;
 }) {
   const { t } = useTranslation();
@@ -701,7 +686,7 @@ function ModelRowView({
       onClick={onToggle}
       aria-expanded={open}
       initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: hidden ? 0.5 : 1, y: 0 }}
+      animate={{ opacity: 1, y: 0 }}
       transition={{
         delay: Math.min(index, 10) * 0.034,
         duration: 0.28,
@@ -722,11 +707,6 @@ function ModelRowView({
           {model.shared ? (
             <span className="shrink-0 rounded-full border border-line px-1.5 text-[9px] leading-[16px] text-ink3">
               {t("models.sharedTag")}
-            </span>
-          ) : null}
-          {hidden ? (
-            <span className="shrink-0 rounded-full border border-line px-1.5 text-[9px] leading-[16px] text-ink3">
-              {t("models.dimmedTag")}
             </span>
           ) : null}
         </div>
@@ -780,7 +760,6 @@ function ModelDetail({
   busy,
   onUse,
   onReveal,
-  onToggleHidden,
   onDelete,
   onSettings,
   onDraft,
@@ -790,7 +769,6 @@ function ModelDetail({
   busy: boolean;
   onUse: () => void;
   onReveal: () => void;
-  onToggleHidden: () => void;
   onDelete: () => void;
   onSettings: () => void;
   onDraft?: () => void;
@@ -911,14 +889,6 @@ function ModelDetail({
                         }}
                       />
                     ) : null}
-                    <MenuItem
-                      icon="eye"
-                      label={t("models.dimInList")}
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onToggleHidden();
-                      }}
-                    />
                     <MenuDivider />
                     <MenuItem
                       icon="trash"
