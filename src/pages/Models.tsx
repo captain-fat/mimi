@@ -12,13 +12,11 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
 import { motion } from "motion/react";
-import i18n from "../i18n";
 import { FamilyMark } from "../components/FamilyMark";
 import { HubSheet } from "../components/HubSheet";
 import { EngineMark } from "../components/Brand";
 import {
   Button,
-  Collapsible,
   Empty,
   Field,
   Icon,
@@ -116,7 +114,6 @@ export function ModelsPage() {
   );
   const [query, setQuery] = useState("");
   const [capability, setCapability] = useState("all");
-  const [expanded, setExpanded] = useState<string | null>(null);
   const [hubOpen, setHubOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -457,43 +454,28 @@ export function ModelsPage() {
                     ) : null}
                     {group.rows.map((pair, index) => {
                       const key = keyOf(pair.engine.id, pair.model.id);
-                      const open = expanded === key;
                       const current =
                         selectedEngineId === pair.engine.id &&
                         (pair.engine.runtime.model === pair.model.id ||
                           pair.engine.lastModel === pair.model.id);
                       return (
-                        <div key={key}>
-                          <ModelRowView
-                            pair={pair}
-                            index={index}
-                            allEngines={scope === "all"}
-                            open={open}
-                            current={current}
-                            loaded={pair.engine.runtime.model === pair.model.id}
-                            imageDefault={
-                              pair.model.capabilities.includes("image") &&
-                              pair.engine.imageModel === pair.model.id
-                            }
-                            onToggle={() => setExpanded(open ? null : key)}
-                          />
-                          <Collapsible open={open}>
-                            <ModelDetail
-                              pair={pair}
-                              current={current}
-                              busy={busy === `use:${pair.engine.id}:${pair.model.id}`}
-                              onUse={() => void useModel(pair.engine, pair.model)}
-                              onReveal={() => void api.revealPath(pair.model.path)}
-                              onDelete={() => setDeleteTarget(pair)}
-                              onSettings={() => setSettingsTarget(pair)}
-                              onDraft={
-                                pair.engine.id === "splash"
-                                  ? () => setDraftTarget(pair)
-                                  : undefined
-                              }
-                            />
-                          </Collapsible>
-                        </div>
+                        <ModelRowView
+                          key={key}
+                          pair={pair}
+                          index={index}
+                          allEngines={scope === "all"}
+                          current={current}
+                          busy={busy === `use:${pair.engine.id}:${pair.model.id}`}
+                          onUse={() => void useModel(pair.engine, pair.model)}
+                          onReveal={() => void api.revealPath(pair.model.path)}
+                          onDelete={() => setDeleteTarget(pair)}
+                          onSettings={() => setSettingsTarget(pair)}
+                          onDraft={
+                            pair.engine.id === "splash"
+                              ? () => setDraftTarget(pair)
+                              : undefined
+                          }
+                        />
                       );
                     })}
                   </div>
@@ -657,34 +639,71 @@ export function ModelsPage() {
   );
 }
 
+/// 模型行：身份与元信息保持原排列，操作按钮直接横排在行内（与引擎行同构），
+/// 不再收进点击展开的详情里。状态徽标（使用中 / 语音 / 默认图像 / 已加载 /
+/// 上次使用）与主操作按钮按状态互斥呈现，避免同一信息出现两次。
 function ModelRowView({
   pair,
   index,
   allEngines,
-  open,
   current,
-  loaded,
-  imageDefault,
-  onToggle,
+  busy,
+  onUse,
+  onReveal,
+  onDelete,
+  onSettings,
+  onDraft,
 }: {
   pair: ModelPair;
   index: number;
   allEngines: boolean;
-  open: boolean;
   current: boolean;
-  loaded: boolean;
-  imageDefault: boolean;
-  onToggle: () => void;
+  busy: boolean;
+  onUse: () => void;
+  onReveal: () => void;
+  onDelete: () => void;
+  onSettings: () => void;
+  onDraft?: () => void;
 }) {
   const { t } = useTranslation();
   const { engine, model } = pair;
+  const runtime = engine.runtime;
   const capabilities = capabilityNames(model).filter((key) => key !== "models.capChat");
   const lastUsed = engine.lastModel === model.id;
+  const loaded = runtime.model === model.id || runtime.loadedModels.includes(model.id);
+  const speech = isSpeechModel(model);
+  const imageDefault = model.capabilities.includes("image") && engine.imageModel === model.id;
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<{
+    top: number;
+    right: number;
+  } | null>(null);
+  const menuButtonRef = useRef<HTMLDivElement>(null);
+
+  // 行处于滚动容器内，绝对定位的子元素会被裁剪，更多菜单必须 teleport 到
+  // body；窗口一动锚点即失效，所以 resize/scroll 时直接收起。
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = () => setMenuOpen(false);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [menuOpen]);
+
+  const copyId = async () => {
+    const ok = await copyText(model.id);
+    if (ok) {
+      toast.success(t("models.idCopied"));
+    } else {
+      toast.error(t("models.copyFailed"));
+    }
+  };
+
   return (
-    <motion.button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
+    <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -694,9 +713,6 @@ function ModelRowView({
       }}
       className="group relative flex w-full items-center gap-3 border-b border-line/65 px-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-well/45"
     >
-      {open ? (
-        <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-accent" />
-      ) : null}
       <FamilyMark id={model.id} hint={model.family} size={30} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -729,118 +745,51 @@ function ModelRowView({
           <span className="shrink-0">{relativeTime(model.modified)}</span>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
         {current && loaded ? (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
             {t("models.inUse")}
           </span>
+        ) : speech ? (
+          <Pill className="h-[20px] px-1.5 text-[9.5px]">{t("models.speechModelPill")}</Pill>
         ) : imageDefault ? (
           <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
             {t("models.imageDefaultTag")}
           </Pill>
+        ) : loaded ? (
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
+            {t("models.loaded")}
+          </span>
         ) : lastUsed ? (
           <span className="text-[9.5px] text-ink3">{t("models.lastUsed")}</span>
         ) : null}
-        <Icon
-          name={open ? "chevronDown" : "chevronRight"}
-          size={13}
-          className={cx("text-ink3 transition-transform duration-150", open && "text-ink2")}
-        />
-      </div>
-    </motion.button>
-  );
-}
-
-/* ——— Expanded row: files and actions ——— */
-
-function ModelDetail({
-  pair,
-  current,
-  busy,
-  onUse,
-  onReveal,
-  onDelete,
-  onSettings,
-  onDraft,
-}: {
-  pair: ModelPair;
-  current: boolean;
-  busy: boolean;
-  onUse: () => void;
-  onReveal: () => void;
-  onDelete: () => void;
-  onSettings: () => void;
-  onDraft?: () => void;
-}) {
-  const { t } = useTranslation();
-  const { engine, model } = pair;
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [menuAnchor, setMenuAnchor] = useState<{
-    top: number;
-    right: number;
-  } | null>(null);
-  const menuButtonRef = useRef<HTMLDivElement>(null);
-
-  // 展开行与滚动容器都会裁剪绝对定位的子元素，菜单必须 teleport 到 body；
-  // 窗口一动位置就会失效，所以滚动或缩放时直接收起。
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = () => setMenuOpen(false);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-    };
-  }, [menuOpen]);
-
-  const runtime = engine.runtime;
-  const loaded = runtime.model === model.id || runtime.loadedModels.includes(model.id);
-  const speech = isSpeechModel(model);
-  const imageDefault = model.capabilities.includes("image") && engine.imageModel === model.id;
-  const capabilities = capabilityNames(model);
-
-  const copyId = async () => {
-    const ok = await copyText(model.id);
-    if (ok) {
-      toast.success(t("models.idCopied"));
-    } else {
-      toast.error(t("models.copyFailed"));
-    }
-  };
-
-  return (
-    <div className="border-b border-line/65 bg-well/25 px-2.5 pb-3 pt-3 sm:px-4">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {speech ? (
-          <Pill className="h-[28px] px-2.5 text-[11px]">{t("models.speechModelPill")}</Pill>
-        ) : model.capabilities.includes("image") ? (
-          imageDefault ? (
-            <Pill tone="accent" dot className="h-[28px] px-2.5 text-[11px]">
-              {t("models.defaultImageModel")}
-            </Pill>
-          ) : (
+        {speech ? null : model.capabilities.includes("image") ? (
+          imageDefault ? null : (
             <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
               {t("models.setAsImageModel")}
             </Button>
           )
-        ) : loaded && !current ? (
-          <span className="inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap pr-1 text-[11.5px] font-medium text-ink2">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
-            {t("models.loaded")}
-          </span>
         ) : loaded ? null : (
           <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
             {t("models.useAction")}
           </Button>
         )}
-        <Button size="sm" variant="secondary" icon="sliders" onClick={onSettings}>
-          {t("models.modelSettings")}
-        </Button>
-        <Button size="sm" variant="secondary" icon="folder" onClick={onReveal}>
-          {t("models.directory")}
-        </Button>
+        <IconButton
+          size="iconMd"
+          variant="secondary"
+          icon="sliders"
+          label={t("models.modelSettings")}
+          onClick={onSettings}
+        />
+        <IconButton
+          size="iconMd"
+          variant="secondary"
+          icon="folder"
+          label={t("models.directory")}
+          onClick={onReveal}
+        />
         <div ref={menuButtonRef}>
           <IconButton
             size="iconMd"
@@ -906,47 +855,8 @@ function ModelDetail({
             : null}
         </div>
       </div>
-
-      {/* 容器有 1120px 宽，元信息不跟着摊满：两列的标签与取值挨在一起才读得
-          成对，路径也因此在宽窗口里不被截断。 */}
-      <dl className="mt-3 grid max-w-[720px] grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[11.5px]">
-        <dt className="text-ink3">{t("models.engineLabel")}</dt>
-        <dd className="flex min-w-0 items-center gap-1.5 text-ink2">
-          <EngineMark engine={engine.id} accent={engine.accent} size={12} />
-          <span>{engine.name}</span>
-          <span className="text-ink3">· {runtime.state === "ready" ? t("models.running") : stateText(runtime.state)}</span>
-        </dd>
-        <dt className="text-ink3">{t("models.capabilitiesLabel")}</dt>
-        <dd className="flex flex-wrap gap-1">
-          {capabilities.length ? (
-            capabilities.map((key) => <Tag key={key}>{t(key)}</Tag>)
-          ) : (
-            <span className="text-ink3">—</span>
-          )}
-        </dd>
-        <dt className="text-ink3">{t("models.weightsLabel")}</dt>
-        <dd className="text-ink2">{model.shared ? t("models.sharedCopy") : t("models.enginePrivate")}</dd>
-        <dt className="text-ink3">{t("models.pathLabel")}</dt>
-        <dd className="select-text break-all font-mono text-[10px] leading-4 text-ink3">
-          {model.path}
-        </dd>
-      </dl>
-    </div>
+    </motion.div>
   );
-}
-
-function stateText(state: string): string {
-  switch (state) {
-    case "starting":
-    case "loading":
-      return i18n.t("models.stateStarting");
-    case "failed":
-      return i18n.t("models.stateStartFailed");
-    case "unreachable":
-      return i18n.t("models.stateUnreachable");
-    default:
-      return i18n.t("models.stateStopped");
-  }
 }
 
 /* ——— Per-model settings ——— */
