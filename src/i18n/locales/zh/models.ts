@@ -60,7 +60,6 @@ export default {
 
   // Model row
   sharedTag: "共享",
-  dimmedTag: "已淡化",
   inUse: "使用中",
   imageDefaultTag: "画图默认",
   lastUsed: "上次使用",
@@ -78,7 +77,6 @@ export default {
   moreActions: "更多操作",
   copyModelId: "复制模型 ID",
   dflashDraftHead: "DFlash2 草稿头",
-  dimInList: "在列表中淡化",
   deleteModel: "删除模型",
   engineLabel: "引擎",
   running: "运行中",
