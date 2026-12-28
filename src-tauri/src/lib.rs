@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+mod attachments;
 mod audio;
 mod chat;
 mod commands;
@@ -215,9 +216,10 @@ pub fn run() {
             commands::pin_workspace,
             commands::gateway_info,
             commands::restart_gateway,
-            commands::pick_images,
+            commands::pick_attachments,
             commands::image_data_url,
             commands::save_pasted_image,
+            commands::save_pasted_text,
             commands::save_image_as,
             commands::paste_image_from_clipboard,
             commands::set_launch_at_login,

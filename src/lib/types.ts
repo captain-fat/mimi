@@ -353,6 +353,11 @@ export interface ToolActivity {
   result?: string;
 }
 
+export interface AttachmentPick {
+  path: string;
+  kind: "image" | "file" | "code";
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "tool" | "system";
@@ -377,6 +382,7 @@ export interface ChatMessage {
   toolProtocol: string | null;
   attachmentNames: string[];
   userImagePaths: string[];
+  userFiles: string[];
   imagePaths: string[];
   imagePath: string | null;
   imageNote: string | null;

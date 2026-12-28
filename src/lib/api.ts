@@ -6,6 +6,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 import type {
   AppSnapshot,
+  AttachmentPick,
   ChatSnapshot,
   DownloadTask,
   DraftOptions,
@@ -251,6 +252,7 @@ export const api = {
     model: string;
     text: string;
     images?: string[];
+    files?: string[];
     workspaceId?: string | null;
     voiceReplies?: boolean;
   }) =>
@@ -285,7 +287,9 @@ export const api = {
   restartGateway: (port?: number) =>
     call<GatewayView>("restart_gateway", { port: port ?? null }),
 
-  pickImages: () => call<string[]>("pick_images"),
+  pickAttachments: () => call<AttachmentPick[]>("pick_attachments"),
+  savePastedText: (text: string, extension: string) =>
+    call<string>("save_pasted_text", { text, extension }),
   imageDataUrl: (path: string) => call<string>("image_data_url", { path }),
   savePastedImage: (dataUrl: string) =>
     call<string>("save_pasted_image", { dataUrl }),

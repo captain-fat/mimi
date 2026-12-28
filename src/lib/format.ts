@@ -326,3 +326,40 @@ const TOOL_MARKERS = [
   "<|message_model|>",
   "[utools:tools_result_",
 ];
+
+/// 镜像 src-tauri/src/attachments.rs 的扩展名列表，两边同步改。
+const IMAGE_EXTS: Record<string, true> = {
+  png: true, jpg: true, jpeg: true, webp: true, gif: true,
+};
+const CODE_EXTS: Record<string, true> = {
+  rs: true, ts: true, tsx: true, js: true, jsx: true, mjs: true, cjs: true, py: true,
+  go: true, swift: true, sh: true, bash: true, zsh: true, c: true, h: true, cpp: true,
+  hpp: true, cc: true, cxx: true, java: true, kt: true, kts: true, rb: true, php: true,
+  cs: true, sql: true, html: true, css: true, scss: true, less: true, vue: true,
+  svelte: true, json: true, jsonc: true, yaml: true, yml: true, toml: true, ini: true,
+  xml: true, proto: true, graphql: true,
+};
+const FILE_EXTS: Record<string, true> = {
+  txt: true, md: true, markdown: true, log: true, csv: true, tsv: true,
+  tex: true, org: true, rst: true, adoc: true,
+};
+
+export type AttachmentKind = "image" | "file" | "code";
+
+/// 附件正文内联上限，对应 Rust 侧 `attachments::MAX_TEXT_BYTES`。
+export const MAX_ATTACHMENT_TEXT_BYTES = 512 * 1024;
+
+export function attachmentExt(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+}
+
+/// 按扩展名分类附件；音频/视频/二进制返回 null。
+export function attachmentKindOf(name: string): AttachmentKind | null {
+  const ext = attachmentExt(name);
+  if (!ext) return null;
+  if (ext in IMAGE_EXTS) return "image";
+  if (ext in CODE_EXTS) return "code";
+  if (ext in FILE_EXTS) return "file";
+  return null;
+}
