@@ -22,6 +22,13 @@ import {
 import type { EngineView, ModelRow, Settings } from "../lib/types";
 import { EngineMark } from "./Brand";
 
+/// Select 触发器去描边：库的 Select 触发按钮写死 border-line-strong/75（展开态
+/// border-accent-line、悬停 hover:border-line-strong），与输入框工具栏其余控件的
+/// Ghost-first 无框口径（AttachButton / ComposerToggle 的 border border-transparent）
+/// 不一致；库的悬停/展开态描边类特异性更高，连 hover 一并压掉。
+const GHOST_TRIGGER =
+  "[&>button]:border-transparent [&>button:hover]:border-transparent";
+
 /// 选项复合键：模型 id 只在引擎内唯一（同一权重可挂在多个引擎下），而
 /// Select 的值必须全局唯一，用「引擎\u0000模型」拼键并登记索引，选中变化
 /// 时还原回 (engine, model) 再交给 onPick，无需解析字符串。
@@ -122,7 +129,7 @@ export function ModelThinkingPicker({
   const currentLevel = thinkingLevelFromSettings(thinkingMode, reasoningEffort);
   // 思考等级与模型同用 Select。Select 的选项行是单行、右侧 meta 槽只放
   // 量化规格这类短信息，装不下整句档位说明，故弹层只列档位名；menuWidth
-  // 与模型一致取 280。
+  // 取 max-content，弹层按最宽选项自适应，不再固定 280。
   const reasoningOptions = useMemo<SelectOption<ThinkingLevel>[]>(
     () => THINKING_LEVELS.map((lv) => ({ value: lv.id, label: lv.label })),
     [t],
@@ -139,8 +146,8 @@ export function ModelThinkingPicker({
           size="sm"
           direction="up"
           align="right"
-          menuWidth={280}
-          className="w-[210px]"
+          menuWidth="max-content"
+          className={`w-[210px] ${GHOST_TRIGGER}`}
           placeholder={value ? shortModel(value) : t("chat.pickModel")}
         />
       ) : (
@@ -172,7 +179,8 @@ export function ModelThinkingPicker({
         size="sm"
         direction="up"
         align="right"
-        menuWidth={280}
+        menuWidth="max-content"
+        className={GHOST_TRIGGER}
         onChange={(next) => {
           const settings = thinkingLevelToSettings(next);
           onThinkingChange(settings.mode, settings.effort);
