@@ -14,7 +14,6 @@ export default {
   expandHistory: "展开对话历史",
   history: "对话历史",
   resizeSidebar: "拖拽调整宽度，双击重置",
-  backgroundRunning: "{{count}} 个对话生成中",
   modelPickerHint: "选择模型后会自动启动并加载权重；若当前有其它引擎或模型在运行，会先停止再切换。",
   confirmSwitch: "确认切换",
   cancel: "取消",

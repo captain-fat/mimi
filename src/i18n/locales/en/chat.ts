@@ -14,7 +14,6 @@ export default {
   expandHistory: "Expand history",
   history: "Chat history",
   resizeSidebar: "Drag to resize, double-click to reset",
-  backgroundRunning: "{{count}} conversations generating",
   modelPickerHint: "Selecting a model starts it and loads weights automatically; if another engine or model is running, it will be stopped first.",
   confirmSwitch: "Confirm switch",
   cancel: "Cancel",

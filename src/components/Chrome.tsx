@@ -20,7 +20,6 @@ import {
   Spinner,
   springs,
   toast,
-  Tooltip,
   useTheme,
 } from "midou-ui";
 
@@ -192,57 +191,39 @@ export function Topbar() {
             悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。 */}
         {page === "chat" ? (
           <div className="flex shrink-0 items-center gap-0.5">
-            <Tooltip
-              content={
-                backgroundCount > 0
-                  ? `${
-                      historyOpen
-                        ? t("chat.collapseHistory")
-                        : t("chat.expandHistory")
-                    } · ${t("chat.backgroundRunning", { count: backgroundCount })}`
-                  : historyOpen
-                    ? t("chat.collapseHistory")
-                    : t("chat.expandHistory")
-              }
-              shortcut="⌘B"
-              side="bottom"
-            >
-              <span className="relative inline-flex">
-                <Button
-                  variant="ghost"
-                  size="iconSm"
-                  icon="sidebar"
-                  active={historyOpen}
-                  aria-label={
-                    historyOpen
-                      ? t("chat.collapseHistory")
-                      : t("chat.expandHistory")
-                  }
-                  aria-pressed={historyOpen}
-                  onClick={() => setHistoryOpen(!historyOpen)}
-                />
-                {backgroundCount > 0 ? (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
-                  >
-                    <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
-                  </span>
-                ) : null}
-              </span>
-            </Tooltip>
-            <Tooltip content={t("chat.newChatAction")} shortcut="⌘N" side="bottom">
+            <span className="relative inline-flex">
               <Button
                 variant="ghost"
                 size="iconSm"
-                icon="compose"
-                aria-label={t("chat.newChatAction")}
-                onClick={() => {
-                  setHistoryOpen(false);
-                  void startNewChat();
-                }}
+                icon="clock"
+                active={historyOpen}
+                aria-label={
+                  historyOpen
+                    ? t("chat.collapseHistory")
+                    : t("chat.expandHistory")
+                }
+                aria-pressed={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
               />
-            </Tooltip>
+              {backgroundCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
+                >
+                  <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
+                </span>
+              ) : null}
+            </span>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              icon="compose"
+              aria-label={t("chat.newChatAction")}
+              onClick={() => {
+                setHistoryOpen(false);
+                void startNewChat();
+              }}
+            />
           </div>
         ) : null}
 
