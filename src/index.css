@@ -68,8 +68,10 @@ body {
 /* ——— 全应用滚动条：最细一档 ———
    midou-ui 基础层的全局细滚动条外轨 8px，滚动条区域观感偏粗；应用层
    在同层后写覆盖为 6px 外轨、1px 透明描边的 4px 可见圆头胶囊（无轨道），
-   颜色仍随日/夜模式与强调色联动。设置页与对话输入框的「隐藏滚动条」
-   工具类位于 utilities 层，优先级更高，行为不变。
+   颜色仍随日/夜模式与强调色联动。设置页与对话输入框的隐藏滚动条只靠
+   `::-webkit-scrollbar: hidden` 工具类：标准属性在下方层外钉回 auto，
+   层外压过任何层内声明，`[scrollbar-width:none]` 工具类（utilities 层）
+   因此不再生效，已从调用点删除。
 
    标准滚动条属性必须钉回 initial（auto）：WKWebView 一旦认
    `scrollbar-width` / `scrollbar-color` 就改走系统标准滚动条路径——悬浮
@@ -114,8 +116,17 @@ body {
 /* 标准属性钉回 initial 必须放在层外：midou-ui 组件层的 .tray-scroll 与
    .code-scroll 直接在层外写 scrollbar-width / scrollbar-color，层外声明压过
    任何层内声明，留在 @layer base 里压不住它们，这两类滚动容器仍会走系统
-   标准路径（白胶囊）。层外后写同压库的层外规则。 */
+   标准路径（白胶囊）。层外钉回要写两条：`*` 压过一切层内声明（层外优先于
+   层内，与特异性无关）；但库那两个类选择器特异性 (0,1,0) 且同在层外，
+   层外之间先比特异性再比顺序，`*` (0,0,0) 压不住，需同特异性后写的规则
+   压制（index.css 在 midou-ui/style.css 之后引入）。 */
 * {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.tray-scroll,
+.code-scroll {
   scrollbar-width: auto;
   scrollbar-color: auto;
 }

@@ -1915,7 +1915,7 @@ function ChatComposer({
                 : t("chat.inputPlaceholder")
           }
           rows={1}
-          className="w-full resize-none bg-transparent text-[14.5px] leading-[1.62] text-ink caret-ink placeholder:text-ink3 focus:outline-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="w-full resize-none bg-transparent text-[14.5px] leading-[1.62] text-ink caret-ink placeholder:text-ink3 focus:outline-none [&::-webkit-scrollbar]:hidden"
         />
       </Composer>
     </div>
