@@ -87,8 +87,8 @@ pub fn tool_definition() -> Value {
                     "presencePenalty": {"type": "number", "description": "set_param：存在惩罚，-2~2。"},
                     "repetitionPenalty": {"type": "number", "description": "set_param：重复惩罚，0.1~2。"},
                     "maxTokens": {"type": "integer", "description": "set_param：最大生成 token 数，0 表示不限制。"},
-                    "thinkingMode": {"type": "string", "enum": ["on", "off"], "description": "set_param：思考模式。"},
-                    "reasoningEffort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "set_param：推理力度。"}
+                    "thinkingMode": {"type": "string", "enum": ["on", "off"], "description": "set_param：思考模式，即输入框旁的思考模式开关（全局设置）。"},
+                    "reasoningEffort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "set_param：推理力度，即输入框旁的思考等级选择器（全局设置，界面跟随，从下一次请求生效）。"}
                 },
                 "required": ["action"]
             }
@@ -103,7 +103,7 @@ pub fn guidance(native: bool) -> String {
     let mut lines = vec![
         "你拥有 app_control 工具，可以诊断和调节你正在运行的 MIMI 应用本身。用户询问应用状态、报错、内存、配置，或请你排查、调节应用设置时调用它；普通聊天、写作、代码不要调用。".to_string(),
         "排查类问题（如「内存为什么一直上涨」）先取数再下结论：engine_status 看当前内存与驻留模型 → engine_logs 带 grep 过滤关键词（如 memory、load、unload、error）→ engine_info 看上下文长度、调优项与启动参数 → memory_probe 观察几十秒内的内存趋势。结论必须引用读到的具体数字与日志行，不要凭空推测。".to_string(),
-        "动作：engine_status（引擎运行状态）；engine_logs（读日志，参数 lines 默认 200、grep 关键字、source 默认当前引擎，可选 app/gateway/control）；engine_info（引擎版本、能力、调优项、模型设置与实际启动参数，参数 model 可看别的模型）；metrics（近期请求历史与用量）；memory_probe（多次采样引擎内存，默认 5 次、间隔 3 秒，约需 15 秒）；set_param（直接修改采样参数 temperature/topP/topK/minP/presencePenalty/repetitionPenalty/maxTokens/thinkingMode/reasoningEffort，立即生效，越界值会被拒绝）。".to_string(),
+        "动作：engine_status（引擎运行状态）；engine_logs（读日志，参数 lines 默认 200、grep 关键字、source 默认当前引擎，可选 app/gateway/control）；engine_info（引擎版本、能力、调优项、模型设置与实际启动参数，参数 model 可看别的模型）；metrics（近期请求历史与用量）；memory_probe（多次采样引擎内存，默认 5 次、间隔 3 秒，约需 15 秒）；set_param（直接修改采样参数 temperature/topP/topK/minP/presencePenalty/repetitionPenalty/maxTokens/thinkingMode/reasoningEffort，立即生效，越界值会被拒绝）。其中 reasoningEffort/thinkingMode 就是输入框旁的思考等级与思考模式选择器（全局设置，界面会跟着变，从下一次请求生效），不是模型级设置。".to_string(),
         "set_param 只覆盖采样参数；修改 contextWindow 等模型级设置、切换或删除模型不在工具范围内——请引导用户在应用界面里操作。".to_string(),
     ];
     if !native {
@@ -701,8 +701,11 @@ fn set_param(state: &Arc<AppState>, voice_replies: bool, args: &Value) -> Result
         ));
         next.reasoning_effort = value;
     }
-    store.update(next)?;
+    let saved = store.update(next)?;
     drop(store);
+    // 前端订阅 settings://changed 刷新界面（思考等级选择器读的就是这份设置）；
+    // 不发事件，工具改了设置而界面仍显示旧值，用户和模型都会以为没生效。
+    state.emit("settings://changed", saved);
     // 审计走既有的 `app` 来源：会落盘 desktop.log，`engine_logs source=app`
     // 能读回（LogStore 的落盘表没有 `app_skill`，新来源只会留在内存环里）。
     state.log_line(
@@ -818,6 +821,7 @@ mod tests {
         assert!(native.contains("app_control"));
         assert!(native.contains("engine_status"));
         assert!(native.contains("memory_probe"));
+        assert!(native.contains("输入框旁的思考等级"));
         assert!(!native.contains("```tool"));
         let plain = guidance(false);
         assert!(plain.contains("```tool"));
