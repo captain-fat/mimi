@@ -19,7 +19,14 @@ import remarkGfm from "remark-gfm";
 
 import i18n from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import { CopyButton, copyText, cx, toast, useReducedMotionPreference } from "midou-ui";
+import {
+  CodeBlock as LibraryCodeBlock,
+  CopyButton,
+  copyText,
+  cx,
+  toast,
+  useReducedMotionPreference,
+} from "midou-ui";
 
 const REMARK_PLUGINS = [remarkGfm];
 
@@ -54,6 +61,20 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   );
 }
 
+/// 从 react-markdown 的 pre children（<code class="language-*">）提取代码文本
+/// 与语言，流式纯文本块与库 CodeBlock 共用。
+function extractCode(children?: ReactNode): { text: string; language?: string } {
+  const child = Children.toArray(children)[0];
+  if (!isValidElement(child)) {
+    return { text: String(children ?? "") };
+  }
+  const props = child.props as { className?: string; children?: ReactNode };
+  return {
+    text: String(props.children ?? "").replace(/\n$/, ""),
+    language: /language-([\w+#-]+)/.exec(props.className ?? "")?.[1],
+  };
+}
+
 /// 流式光标：跟随最后一个段落的行尾；减少动效下静止。
 function StreamCaret() {
   const reduced = useReducedMotionPreference();
@@ -78,7 +99,23 @@ const MD_WRAPPER =
 function mdComponents(caret: boolean, text = ""): Components {
   const caretEnd = text.trimEnd().length;
   return {
-    pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+    pre: ({ children }) => {
+      // 流式尾块（caret=true）保持轻量纯文本渲染：库 CodeBlock 逐行 token 化 +
+      // 行号 table-row 布局，代码增长时每帧重渲整棵树会在 WKWebView 里卡顿；
+      // 已完成的块换库 CodeBlock（语义高亮 + 行号），高亮只算一次。
+      if (caret) return <CodeBlock>{children}</CodeBlock>;
+      const { text, language } = extractCode(children);
+      return (
+        <LibraryCodeBlock
+          code={text}
+          language={language ?? "text"}
+          className="my-2.5"
+          maxHeight={520}
+          copyLabel={i18n.t("chat.copyCode")}
+          copiedLabel={i18n.t("common.copied")}
+        />
+      );
+    },
     // 行内代码；className 透传保留 language-* 供 CodeBlock 识别语言，
     // CodeBlock 渲染时会把它剥掉。
     code: ({ children, className }) => (

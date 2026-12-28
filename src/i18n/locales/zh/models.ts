@@ -29,6 +29,8 @@ export default {
   noEnginesDetail: "模型归属由引擎决定。先安装一个 pack，本机权重才会出现在这里。",
   goEngineSettings: "去引擎设置",
   searchModels: "搜索模型",
+  pickerSearch: "搜索模型…",
+  pickerNoMatch: "没有匹配的模型",
   engineNoWeights: "这个引擎还没有权重。去模型广场下载一个。",
   noMatchModels: "没有匹配的模型。清空搜索或换一个能力筛选。",
 

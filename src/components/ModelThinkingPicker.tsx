@@ -25,7 +25,8 @@ import { EngineMark } from "./Brand";
 // ghost / hideMenuScrollbar 为 midou-ui 0.4.6 起库内建：工具栏辅助下拉走
 // Ghost-first 无描边（与 AttachButton / ComposerToggle 同构），并压掉 WKWebView
 // 在入场动画期间对未溢出列表画出的假滚动条；overflow-y 保留，长模型列表仍
-// 可用滚轮与触控板滚动。
+// 可用滚轮与触控板滚动。searchable / searchPlaceholder / emptyText 为 0.4.7 起
+// 库内建（0.4.8 修复收起未清空搜索词）：模型多时可在弹层内直接过滤。
 /// 选项复合键：模型 id 只在引擎内唯一（同一权重可挂在多个引擎下），而
 /// Select 的值必须全局唯一，用「引擎\u0000模型」拼键并登记索引，选中变化
 /// 时还原回 (engine, model) 再交给 onPick，无需解析字符串。
@@ -91,6 +92,9 @@ export function ModelThinkingPicker({
               value: key,
               label: shortModel(model.id),
               meta: metaParts.length ? metaParts.join(" · ") : undefined,
+              // searchable 只命中 value / label / keywords / description（meta
+              // 不参与过滤），完整模型 id、引擎名、家族与量化放进 keywords。
+              keywords: `${model.id} ${engine.name} ${model.family ?? ""} ${model.quantization ?? ""}`,
             };
           }),
       }))
@@ -146,6 +150,9 @@ export function ModelThinkingPicker({
           menuWidth="max-content"
           ghost
           hideMenuScrollbar
+          searchable
+          searchPlaceholder={t("models.pickerSearch")}
+          emptyText={t("models.pickerNoMatch")}
           className="w-[210px]"
           placeholder={value ? shortModel(value) : t("chat.pickModel")}
         />

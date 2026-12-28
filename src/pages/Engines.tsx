@@ -723,9 +723,10 @@ function EngineDetail({
               detail={t("engines.preferredPortDetail", { port: engine.defaultPort })}
               control={
                 <Input
+                  size="sm"
                   value={port}
                   onChange={(event) => setPort(event.target.value.replace(/\D/g, ""))}
-                  className="!h-[30px] !w-[120px] text-right font-mono text-[11px]"
+                  className="!w-[120px] !text-[11px] text-right font-mono"
                 />
               }
             />
