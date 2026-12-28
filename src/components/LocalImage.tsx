@@ -4,7 +4,7 @@
 // 本地图片附件：Tauri asset 协议直读 + data URL 兜底。应用自有逻辑
 // （midou-ui 不提供图片组件），从原 components/ui.tsx 拆出单独存放。
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
@@ -38,6 +38,11 @@ export function LocalImage({
   const [assetFailed, setAssetFailed] = useState(false);
   const [failed, setFailed] = useState(false);
   const cached = fallback?.path === path ? fallback.url : null;
+  // 原生 loading="lazy" 的触发阈值跟网速挂钩，本地盘上 WebKit 几乎立刻全量开读，
+  // 画廊几十张图一次性解码就是「突然出现」的卡顿。用 IntersectionObserver 把
+  // src 推迟到卡片进入视口附近再挂，真正按需加载。
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [armed, setArmed] = useState(false);
 
   useEffect(() => {
     setFallback((current) => {
@@ -47,7 +52,22 @@ export function LocalImage({
     });
     setAssetFailed(false);
     setFailed(false);
+    setArmed(false);
   }, [path]);
+
+  useEffect(() => {
+    if (armed) return;
+    const node = imgRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setArmed(true);
+      },
+      { rootMargin: "600px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [armed, path]);
 
   // asset 协议拒绝（scope 外的用户附件）时才发一次 IPC，别在 onError 里重复发。
   useEffect(() => {
@@ -89,7 +109,8 @@ export function LocalImage({
   }
   return (
     <img
-      src={cached ?? convertFileSrc(path)}
+      ref={imgRef}
+      src={armed ? (cached ?? convertFileSrc(path)) : undefined}
       alt={alt ?? t("common.attachment")}
       className={className}
       loading="lazy"
