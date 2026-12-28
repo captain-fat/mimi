@@ -72,6 +72,7 @@ import type {
   EngineView,
   ModelRow,
   Settings,
+  UserAttachment,
 } from "../lib/types";
 import { useApp, type StreamState } from "../store";
 
@@ -95,12 +96,26 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
+/// 字节截断可能落在多字节字符中间：FileReader 会用 U+FFFD 替换残尾，
+/// 使解码结果超出字节上限。按码点回退到上限内的最长前缀。
+function trimToUtf8Limit(text: string): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= MAX_ATTACHMENT_TEXT_BYTES) return text;
+  let out = text;
+  while (encoder.encode(out).length > MAX_ATTACHMENT_TEXT_BYTES) {
+    const last = out.codePointAt(out.length - 1);
+    out = out.slice(0, out.length - (last !== undefined && last > 0xffff ? 2 : 1));
+  }
+  return out;
+}
+
 /// 拖入的文本/代码文件先截断再落盘：误拖几个 GB 的文件也不会整份进内存。
 function readAsTextSlice(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error(i18n.t("chat.clipboardImageFailed")));
+    reader.onload = () =>
+      resolve(trimToUtf8Limit(String(reader.result ?? "")));
+    reader.onerror = () => reject(reader.error ?? new Error(i18n.t("chat.fileReadFailed")));
     reader.readAsText(file.slice(0, MAX_ATTACHMENT_TEXT_BYTES));
   });
 }
@@ -292,7 +307,7 @@ export function ChatPage() {
     }
   };
 
-  const doSend = async (text: string, images: string[], files: string[]) => {
+  const doSend = async (text: string, images: string[], files: UserAttachment[]) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
@@ -368,7 +383,7 @@ export function ChatPage() {
       });
       return;
     }
-    await doSend(text, images, files.map((file) => file.path));
+    await doSend(text, images, files);
   };
 
   // 换行快捷键是 ⌘Enter：先把光标处的选区替换成换行，再按新位置放回光标。
@@ -474,12 +489,17 @@ export function ChatPage() {
       toast.warning(t("chat.maxAttachments", { count: MAX_ATTACHMENTS }));
       return;
     }
-    try {
-      const savedImages: string[] = [];
-      const savedFiles: AttachmentPick[] = [];
-      for (const file of accepted.slice(0, slots)) {
-        const kind = attachmentKindOf(file.name);
-        if (!kind) continue;
+    const savedImages: string[] = [];
+    const savedFiles: AttachmentPick[] = [];
+    // 单文件失败只提示该文件，不打断同批其余附件。
+    for (const file of accepted.slice(0, slots)) {
+      const kind = attachmentKindOf(file.name);
+      if (!kind) continue;
+      if (file.size === 0) {
+        toast.warning(t("chat.emptyAttachment", { name: file.name }));
+        continue;
+      }
+      try {
         if (kind === "image") {
           const dataUrl = await readAsDataUrl(file);
           savedImages.push(await api.savePastedImage(dataUrl));
@@ -487,16 +507,16 @@ export function ChatPage() {
         }
         const text = await readAsTextSlice(file);
         const path = await api.savePastedText(text, attachmentExt(file.name));
-        savedFiles.push({ path, kind });
+        savedFiles.push({ path, kind, name: file.name });
+      } catch (error) {
+        toast.error(errorMessage(error));
       }
-      if (savedImages.length) {
-        setImages((current) => [...current, ...savedImages].slice(0, MAX_ATTACHMENTS));
-      }
-      if (savedFiles.length) {
-        setFiles((current) => [...current, ...savedFiles].slice(0, MAX_ATTACHMENTS));
-      }
-    } catch (error) {
-      toast.error(errorMessage(error));
+    }
+    if (savedImages.length) {
+      setImages((current) => [...current, ...savedImages].slice(0, MAX_ATTACHMENTS));
+    }
+    if (savedFiles.length) {
+      setFiles((current) => [...current, ...savedFiles].slice(0, MAX_ATTACHMENTS));
     }
   };
 
@@ -708,11 +728,7 @@ export function ChatPage() {
                 if (!switchPrompt) return;
                 const prompt = switchPrompt;
                 setSwitchPrompt(null);
-                void doSend(
-                  prompt.text,
-                  prompt.images,
-                  prompt.files.map((file) => file.path),
-                );
+                void doSend(prompt.text, prompt.images, prompt.files);
               }}
             >
               {t("chat.continueSend")}
@@ -890,11 +906,11 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
       ) : null}
       {message.userFiles.length ? (
         <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
-          {message.userFiles.map((path) => (
+          {message.userFiles.map((file) => (
             <AttachmentChip
-              key={path}
-              name={path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
-              kind={attachmentKindOf(path) ?? "file"}
+              key={file.path}
+              name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
+              kind={attachmentKindOf(file.name) ?? "file"}
             />
           ))}
         </div>
@@ -1913,7 +1929,7 @@ function ChatComposer({
               {files.map((file, index) => (
                 <AttachmentChip
                   key={file.path}
-                  name={file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
+                  name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
                   kind={file.kind}
                   onRemove={() => onRemoveFile(index)}
                 />

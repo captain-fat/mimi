@@ -395,7 +395,7 @@ struct ChatSendBody {
     #[serde(default)]
     images: Option<Vec<String>>,
     #[serde(default)]
-    files: Option<Vec<String>>,
+    files: Option<Vec<crate::chat::UserAttachment>>,
     #[serde(default)]
     workspace_id: Option<String>,
     #[serde(default)]

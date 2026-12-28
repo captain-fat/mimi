@@ -7,6 +7,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppSnapshot,
   AttachmentPick,
+  UserAttachment,
   ChatSnapshot,
   DownloadTask,
   DraftOptions,
@@ -252,7 +253,7 @@ export const api = {
     model: string;
     text: string;
     images?: string[];
-    files?: string[];
+    files?: UserAttachment[];
     workspaceId?: string | null;
     voiceReplies?: boolean;
   }) =>

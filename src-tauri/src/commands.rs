@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::{Manager, State};
 
-use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest};
+use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest, UserAttachment};
 use crate::downloads::DownloadTask;
 use crate::engine::manifest::Tuning;
 use crate::engine::runtime::EngineRuntimeView;
@@ -692,7 +692,7 @@ pub async fn send_message(
     model: String,
     text: String,
     images: Option<Vec<String>>,
-    files: Option<Vec<String>>,
+    files: Option<Vec<UserAttachment>>,
     workspace_id: Option<String>,
     voice_replies: Option<bool>,
 ) -> Result<SendReceipt, String> {
@@ -717,7 +717,7 @@ pub async fn send_chat_impl(
     model: String,
     text: String,
     images: Option<Vec<String>>,
-    files: Option<Vec<String>>,
+    files: Option<Vec<UserAttachment>>,
     workspace_id: Option<String>,
     voice_replies: Option<bool>,
 ) -> Result<SendReceipt, String> {
@@ -1228,12 +1228,13 @@ pub fn restart_gateway(
     Ok(state.gateway.read().clone())
 }
 
-/// 附件胶囊与发送路径共用的选择结果：路径 + 扩展名分类。
+/// 附件胶囊与发送路径共用的选择结果：路径 + 扩展名分类 + 显示名。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentPick {
     pub path: String,
     pub kind: crate::attachments::AttachmentKind,
+    pub name: String,
 }
 
 #[tauri::command]
@@ -1253,6 +1254,10 @@ pub async fn pick_attachments() -> Vec<AttachmentPick> {
         .filter_map(|file| {
             let path = file.path();
             Some(AttachmentPick {
+                name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default(),
                 path: path.display().to_string(),
                 kind: crate::attachments::kind(path)?,
             })
@@ -1297,31 +1302,37 @@ pub fn save_pasted_image(state: Shared<'_>, data_url: String) -> Result<String, 
 }
 
 /// 拖入输入框的文本/代码文件：webview 只拿得到 File，正文落盘到支持目录后
-/// 与「选择附件」走同一条发送路径。上限与 `attachments::MAX_TEXT_BYTES` 一致。
+/// 与「选择附件」走同一条发送路径。超过 `attachments::MAX_TEXT_BYTES` 按字符
+/// 边界截断而不是报错：截断点落在多字节字符中间时也不会写出坏字节。
+pub fn write_pasted_text(
+    directory: &std::path::Path,
+    text: &str,
+    extension: &str,
+) -> Result<std::path::PathBuf, String> {
+    if text.is_empty() {
+        return Err("粘贴的文件是空的".into());
+    }
+    let mut end = crate::attachments::MAX_TEXT_BYTES as usize;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let path = directory.join(format!(
+        "paste-{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        clean_extension(extension)
+    ));
+    std::fs::write(&path, &text.as_bytes()[..end]).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
 #[tauri::command]
 pub fn save_pasted_text(
     state: Shared<'_>,
     text: String,
     extension: String,
 ) -> Result<String, String> {
-    if text.is_empty() {
-        return Err("粘贴的文件是空的".into());
-    }
-    if text.len() as u64 > crate::attachments::MAX_TEXT_BYTES {
-        return Err(format!(
-            "粘贴的文件超过 {} KB",
-            crate::attachments::MAX_TEXT_BYTES / 1024
-        ));
-    }
-    let extension = clean_extension(&extension);
-    let directory = state.paths.pasted_files_dir();
-    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    let path = directory.join(format!(
-        "paste-{}.{}",
-        uuid::Uuid::new_v4().simple(),
-        extension
-    ));
-    std::fs::write(&path, text.as_bytes()).map_err(|error| error.to_string())?;
+    let path = write_pasted_text(&state.paths.pasted_files_dir(), &text, &extension)?;
     Ok(path.display().to_string())
 }
 
@@ -1893,6 +1904,34 @@ mod tests {
 
     fn temp_dir() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("mimi-paste-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn pasted_text_truncates_on_a_char_boundary() {
+        let directory = temp_dir();
+        std::fs::create_dir_all(&directory).unwrap();
+        // 600 KB 的汉字文本：截断点几乎必然落在汉字中间。
+        let path = write_pasted_text(&directory, &"汉".repeat(200_000), "txt").unwrap();
+        // 汉字 3 字节：截断点回退到字符边界，长度落在上限内且差不到一个字符。
+        let stored = std::fs::read_to_string(&path).unwrap();
+        assert!(stored.len() <= crate::attachments::MAX_TEXT_BYTES as usize);
+        assert!(stored.len() >= crate::attachments::MAX_TEXT_BYTES as usize - 3);
+        assert!(stored.chars().all(|character| character == '汉'));
+        assert!(write_pasted_text(&directory, "", "txt").is_err());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn pasted_text_extensions_are_sanitized_and_unique() {
+        let directory = temp_dir();
+        std::fs::create_dir_all(&directory).unwrap();
+        assert_eq!(clean_extension("../exe"), "exe");
+        assert_eq!(clean_extension("MD"), "md");
+        assert_eq!(clean_extension(""), "txt");
+        let first = write_pasted_text(&directory, "a", "txt").unwrap();
+        let second = write_pasted_text(&directory, "a", "txt").unwrap();
+        assert_ne!(first, second);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

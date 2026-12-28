@@ -26,6 +26,7 @@ import type {
   Settings,
   ToolActivity,
   ToolCall,
+  UserAttachment,
   Workspace,
 } from "./lib/types";
 
@@ -160,7 +161,7 @@ interface AppStore {
   send: (
     text: string,
     images?: string[],
-    files?: string[],
+    files?: UserAttachment[],
     voiceReplies?: boolean,
   ) => Promise<boolean>;
   generateVideo: (prompt: string, images?: string[]) => Promise<boolean>;

@@ -64,6 +64,8 @@ export default {
   addAttachments: "添加附件",
   video: "视频",
   videoFilesUnsupported: "视频模式只支持图片附件",
+  emptyAttachment: "已跳过空文件：{{name}}",
+  fileReadFailed: "读取文件失败",
   pickModel: "选择模型",
   stopGenerating: "停止生成",
   send: "发送",

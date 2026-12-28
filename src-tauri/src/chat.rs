@@ -36,6 +36,15 @@ pub struct ToolResult {
     pub content: String,
 }
 
+/// 文件附件：落盘路径 + 显示名。拖入文件的落盘名不透明（paste-<uuid>.ext），
+/// 胶囊与模型侧的名字不能从 basename 取，单独带一份。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UserAttachment {
+    pub path: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChatMessage {
@@ -62,9 +71,9 @@ pub struct ChatMessage {
     pub tool_protocol: Option<String>,
     pub attachment_names: Vec<String>,
     pub user_image_paths: Vec<String>,
-    /// 文本/代码附件的路径；正文在构造请求时读取，历史里只存路径。
+    /// 文本/代码附件；正文在构造请求时读取，历史里只存路径与显示名。
     #[serde(default)]
-    pub user_files: Vec<String>,
+    pub user_files: Vec<UserAttachment>,
     pub image_paths: Vec<String>,
     pub image_path: Option<String>,
     pub image_note: Option<String>,
@@ -84,7 +93,7 @@ impl ChatMessage {
         content: String,
         model: Option<String>,
         images: Vec<String>,
-        files: Vec<String>,
+        files: Vec<UserAttachment>,
     ) -> Self {
         Self {
             id: uuid::Uuid::new_v4().to_string(),
@@ -203,8 +212,8 @@ fn rebase_message_media(message: &mut ChatMessage, support: &Path) {
     for path in &mut message.user_image_paths {
         rebase_media_path(path, support);
     }
-    for path in &mut message.user_files {
-        rebase_media_path(path, support);
+    for attachment in &mut message.user_files {
+        rebase_media_path(&mut attachment.path, support);
     }
     for path in &mut message.image_paths {
         rebase_media_path(path, support);
@@ -1928,8 +1937,8 @@ pub(crate) fn build_request(
             if let Some(text) = text_part {
                 parts.push(json!({"type": "text", "text": text}));
             }
-            for path in message.user_files.iter().take(4) {
-                parts.push(json!({"type": "text", "text": attachment_block(path)}));
+            for attachment in message.user_files.iter().take(4) {
+                parts.push(json!({"type": "text", "text": attachment_block(attachment)}));
             }
             for path in message.user_image_paths.iter().take(4) {
                 if let Some(url) = image_data_url(path) {
@@ -1967,12 +1976,16 @@ pub(crate) fn build_request(
 }
 
 /// 文本/代码附件的正文块；读失败时也让模型知道用户附了什么，而不是静默丢弃。
-fn attachment_block(path: &str) -> String {
-    let name = std::path::Path::new(path)
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| path.to_string());
-    match crate::attachments::read_text(std::path::Path::new(path)) {
+fn attachment_block(attachment: &UserAttachment) -> String {
+    let name = if attachment.name.is_empty() {
+        std::path::Path::new(&attachment.path)
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| attachment.path.clone())
+    } else {
+        attachment.name.clone()
+    };
+    match crate::attachments::read_text(std::path::Path::new(&attachment.path)) {
         Ok(text) => format!("附件 `{name}` 的正文：\n```\n{text}\n```"),
         Err(error) => format!("附件 `{name}` 读取失败：{error}"),
     }
@@ -2321,8 +2334,14 @@ mod tests {
                 None,
                 Vec::new(),
                 vec![
-                    path.to_str().unwrap().to_string(),
-                    missing.to_str().unwrap().to_string(),
+                    UserAttachment {
+                        path: path.to_str().unwrap().to_string(),
+                        name: "会议记录.md".into(),
+                    },
+                    UserAttachment {
+                        path: missing.to_str().unwrap().to_string(),
+                        name: "日志.log".into(),
+                    },
                 ],
             )],
             &[],
@@ -2334,11 +2353,21 @@ mod tests {
             .iter()
             .map(|part| part["text"].as_str().unwrap())
             .collect();
-        assert!(texts.iter().any(|text| text.contains("# 会议记录")));
+        // 模型看到原始文件名，而不是落盘的 paste-<uuid> 名。
         assert!(texts
             .iter()
-            .any(|text| text.contains("gone.log") && text.contains("读取失败")));
+            .any(|text| text.contains("会议记录.md") && text.contains("# 会议记录")));
+        assert!(texts
+            .iter()
+            .any(|text| text.contains("日志.log") && text.contains("读取失败")));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn history_without_user_files_loads_with_empty_attachments() {
+        let raw = json!({"id": "m1", "role": "user", "content": "你好"});
+        let message: ChatMessage = serde_json::from_value(raw).unwrap();
+        assert!(message.user_files.is_empty());
     }
 
     #[test]
@@ -2373,6 +2402,12 @@ mod tests {
         message.image_paths = vec![legacy.into(), "/tmp/outside.png".into()];
         message.image_path = Some(legacy.into());
         message.user_image_paths = vec![legacy.into()];
+        std::fs::create_dir_all(paths.support.join("pasted-files")).unwrap();
+        std::fs::write(paths.support.join("pasted-files/kept.md"), b"md").unwrap();
+        message.user_files = vec![UserAttachment {
+            path: "/Users/someone/Library/Application Support/flashCat/pasted-files/kept.md".into(),
+            name: "kept.md".into(),
+        }];
         let mut thread = ChatThread {
             id: "saved".into(),
             title: "旧图".into(),
@@ -2391,6 +2426,17 @@ mod tests {
         );
         assert_eq!(message.image_path.as_deref(), Some(expected.as_str()));
         assert_eq!(message.user_image_paths, vec![expected]);
+        assert_eq!(
+            message.user_files,
+            vec![UserAttachment {
+                path: paths
+                    .support
+                    .join("pasted-files/kept.md")
+                    .display()
+                    .to_string(),
+                name: "kept.md".into(),
+            }]
+        );
         let _ = std::fs::remove_dir_all(&paths.support);
     }
 

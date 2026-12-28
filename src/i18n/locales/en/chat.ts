@@ -64,6 +64,8 @@ export default {
   addAttachments: "Add attachments",
   video: "Video",
   videoFilesUnsupported: "Video mode accepts images only",
+  emptyAttachment: "Skipped empty file: {{name}}",
+  fileReadFailed: "Failed to read the file",
   pickModel: "Select model",
   stopGenerating: "Stop generating",
   send: "Send",
