@@ -31,6 +31,7 @@
 ### Chat
 
 - Streaming, thinking blocks, Markdown and code blocks; image input and a video generation mode.
+- Input attachments accept images and text/code files (picked or dropped; text is inlined into the message); a built-in app skill lets models inspect the host app and diagnose or adjust its settings.
 - Conversation history lives in the chat page: search, pin, rename, delete.
 
 ### Generation and gallery
