@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
+use serde::Serialize;
 use serde_json::json;
 use tauri::{Manager, State};
 
-use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest};
+use crate::chat::{ChatMessage, ChatSnapshot, SendReceipt, StreamRequest, UserAttachment};
 use crate::downloads::DownloadTask;
 use crate::engine::manifest::Tuning;
 use crate::engine::runtime::EngineRuntimeView;
@@ -691,6 +692,7 @@ pub async fn send_message(
     model: String,
     text: String,
     images: Option<Vec<String>>,
+    files: Option<Vec<UserAttachment>>,
     workspace_id: Option<String>,
     voice_replies: Option<bool>,
 ) -> Result<SendReceipt, String> {
@@ -701,6 +703,7 @@ pub async fn send_message(
         model,
         text,
         images,
+        files,
         workspace_id,
         voice_replies,
     )
@@ -714,6 +717,7 @@ pub async fn send_chat_impl(
     model: String,
     text: String,
     images: Option<Vec<String>>,
+    files: Option<Vec<UserAttachment>>,
     workspace_id: Option<String>,
     voice_replies: Option<bool>,
 ) -> Result<SendReceipt, String> {
@@ -732,7 +736,10 @@ pub async fn send_chat_impl(
             return Err(format!("{model} 没有聊天能力，不能作为聊天模型"));
         }
     }
-    if text.trim().is_empty() && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true) {
+    if text.trim().is_empty()
+        && images.as_ref().map(|rows| rows.is_empty()).unwrap_or(true)
+        && files.as_ref().map(|rows| rows.is_empty()).unwrap_or(true)
+    {
         return Err("消息是空的".into());
     }
     let mut thread = state.chat.ensure_thread(workspace_id);
@@ -746,7 +753,12 @@ pub async fn send_chat_impl(
         }
     }
     let voice_replies = thread.voice_replies;
-    let user = ChatMessage::user(text, Some(model.clone()), images.unwrap_or_default());
+    let user = ChatMessage::user(
+        text,
+        Some(model.clone()),
+        images.unwrap_or_default(),
+        files.unwrap_or_default(),
+    );
     let title_user = user.content.clone();
     let title_has_images = !user.user_image_paths.is_empty();
     let assistant = ChatMessage::assistant(model.clone());
@@ -1012,6 +1024,7 @@ pub async fn generate_video(
         prompt.clone(),
         Some(model.clone()),
         images.unwrap_or_default(),
+        Vec::new(),
     );
     let mut assistant = ChatMessage::assistant(model.clone());
     assistant.streaming = true;
@@ -1215,11 +1228,22 @@ pub fn restart_gateway(
     Ok(state.gateway.read().clone())
 }
 
+/// 附件胶囊与发送路径共用的选择结果：路径 + 扩展名分类 + 显示名。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPick {
+    pub path: String,
+    pub kind: crate::attachments::AttachmentKind,
+    pub name: String,
+}
+
 #[tauri::command]
-pub async fn pick_images() -> Vec<String> {
+pub async fn pick_attachments() -> Vec<AttachmentPick> {
     let Some(files) = rfd::AsyncFileDialog::new()
-        .set_title("选择图片")
-        .add_filter("图片", &["png", "jpg", "jpeg", "webp", "gif"])
+        .set_title("选择附件")
+        .add_filter("图片", crate::attachments::IMAGE_EXTS)
+        .add_filter("文本", crate::attachments::FILE_EXTS)
+        .add_filter("代码", crate::attachments::CODE_EXTS)
         .pick_files()
         .await
     else {
@@ -1227,7 +1251,17 @@ pub async fn pick_images() -> Vec<String> {
     };
     files
         .into_iter()
-        .map(|file| file.path().display().to_string())
+        .filter_map(|file| {
+            let path = file.path();
+            Some(AttachmentPick {
+                name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                path: path.display().to_string(),
+                kind: crate::attachments::kind(path)?,
+            })
+        })
         .collect()
 }
 
@@ -1265,6 +1299,55 @@ pub async fn image_data_url(path: String) -> Result<String, String> {
 pub fn save_pasted_image(state: Shared<'_>, data_url: String) -> Result<String, String> {
     let path = write_pasted_image(&state.paths.pasted_images_dir(), &data_url)?;
     Ok(path.display().to_string())
+}
+
+/// 拖入输入框的文本/代码文件：webview 只拿得到 File，正文落盘到支持目录后
+/// 与「选择附件」走同一条发送路径。超过 `attachments::MAX_TEXT_BYTES` 按字符
+/// 边界截断而不是报错：截断点落在多字节字符中间时也不会写出坏字节。
+pub fn write_pasted_text(
+    directory: &std::path::Path,
+    text: &str,
+    extension: &str,
+) -> Result<std::path::PathBuf, String> {
+    if text.is_empty() {
+        return Err("粘贴的文件是空的".into());
+    }
+    let mut end = crate::attachments::MAX_TEXT_BYTES as usize;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    let path = directory.join(format!(
+        "paste-{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        clean_extension(extension)
+    ));
+    std::fs::write(&path, &text.as_bytes()[..end]).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
+#[tauri::command]
+pub fn save_pasted_text(
+    state: Shared<'_>,
+    text: String,
+    extension: String,
+) -> Result<String, String> {
+    let path = write_pasted_text(&state.paths.pasted_files_dir(), &text, &extension)?;
+    Ok(path.display().to_string())
+}
+
+fn clean_extension(extension: &str) -> String {
+    let cleaned: String = extension
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|char| char.is_ascii_alphanumeric())
+        .take(8)
+        .collect();
+    if cleaned.is_empty() {
+        "txt".to_string()
+    } else {
+        cleaned
+    }
 }
 
 /// WebKit 只按纯文本校验 ⌘V：剪贴板里只有位图时不会派发 paste 事件（微信 /
@@ -1821,6 +1904,34 @@ mod tests {
 
     fn temp_dir() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("mimi-paste-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn pasted_text_truncates_on_a_char_boundary() {
+        let directory = temp_dir();
+        std::fs::create_dir_all(&directory).unwrap();
+        // 600 KB 的汉字文本：截断点几乎必然落在汉字中间。
+        let path = write_pasted_text(&directory, &"汉".repeat(200_000), "txt").unwrap();
+        // 汉字 3 字节：截断点回退到字符边界，长度落在上限内且差不到一个字符。
+        let stored = std::fs::read_to_string(&path).unwrap();
+        assert!(stored.len() <= crate::attachments::MAX_TEXT_BYTES as usize);
+        assert!(stored.len() >= crate::attachments::MAX_TEXT_BYTES as usize - 3);
+        assert!(stored.chars().all(|character| character == '汉'));
+        assert!(write_pasted_text(&directory, "", "txt").is_err());
+        std::fs::remove_dir_all(&directory).unwrap();
+    }
+
+    #[test]
+    fn pasted_text_extensions_are_sanitized_and_unique() {
+        let directory = temp_dir();
+        std::fs::create_dir_all(&directory).unwrap();
+        assert_eq!(clean_extension("../exe"), "exe");
+        assert_eq!(clean_extension("MD"), "md");
+        assert_eq!(clean_extension(""), "txt");
+        let first = write_pasted_text(&directory, "a", "txt").unwrap();
+        let second = write_pasted_text(&directory, "a", "txt").unwrap();
+        assert_ne!(first, second);
+        std::fs::remove_dir_all(&directory).unwrap();
     }
 
     #[test]

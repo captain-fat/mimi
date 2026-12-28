@@ -395,6 +395,8 @@ struct ChatSendBody {
     #[serde(default)]
     images: Option<Vec<String>>,
     #[serde(default)]
+    files: Option<Vec<crate::chat::UserAttachment>>,
+    #[serde(default)]
     workspace_id: Option<String>,
     #[serde(default)]
     voice_replies: Option<bool>,
@@ -414,6 +416,7 @@ async fn chat_send(
         body.model,
         body.text,
         body.images,
+        body.files,
         body.workspace_id,
         body.voice_replies,
     )

@@ -26,6 +26,7 @@ import type {
   Settings,
   ToolActivity,
   ToolCall,
+  UserAttachment,
   Workspace,
 } from "./lib/types";
 
@@ -157,7 +158,12 @@ interface AppStore {
   setFullscreenMode: (mode: FullscreenMode) => void;
   setActiveWorkspaceId: (id: string | null) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<boolean>;
-  send: (text: string, images?: string[], voiceReplies?: boolean) => Promise<boolean>;
+  send: (
+    text: string,
+    images?: string[],
+    files?: UserAttachment[],
+    voiceReplies?: boolean,
+  ) => Promise<boolean>;
   generateVideo: (prompt: string, images?: string[]) => Promise<boolean>;
   stop: (turnId: string) => Promise<void>;
   setComposerDraft: (draft: string) => void;
@@ -1232,7 +1238,7 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  send: async (text, images = [], voiceReplies) => {
+  send: async (text, images = [], files = [], voiceReplies) => {
     const { snapshot, selectedEngine, selectedModel, activeWorkspaceId } = get();
     if (!snapshot || !selectedEngine) {
       toast.warning(i18n.t("app.needEngine"));
@@ -1253,6 +1259,7 @@ export const useApp = create<AppStore>((set, get) => ({
         model: selectedModel,
         text,
         images,
+        files,
         workspaceId,
         voiceReplies,
       });

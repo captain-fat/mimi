@@ -353,6 +353,18 @@ export interface ToolActivity {
   result?: string;
 }
 
+export interface AttachmentPick {
+  path: string;
+  kind: "image" | "file" | "code";
+  name: string;
+}
+
+/// 文件附件：落盘路径 + 显示名；拖入文件的落盘名不透明，显示名单独带一份。
+export interface UserAttachment {
+  path: string;
+  name: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "tool" | "system";
@@ -377,6 +389,7 @@ export interface ChatMessage {
   toolProtocol: string | null;
   attachmentNames: string[];
   userImagePaths: string[];
+  userFiles: UserAttachment[];
   imagePaths: string[];
   imagePath: string | null;
   imageNote: string | null;

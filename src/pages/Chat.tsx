@@ -57,12 +57,22 @@ import {
 } from "midou-ui";
 import i18n from "../i18n";
 import { api, errorMessage } from "../lib/api";
-import { basicModel, duration, maskToolMarkup, stateLabel } from "../lib/format";
+import {
+  attachmentExt,
+  attachmentKindOf,
+  basicModel,
+  duration,
+  maskToolMarkup,
+  stateLabel,
+  MAX_ATTACHMENT_TEXT_BYTES,
+} from "../lib/format";
 import type {
+  AttachmentPick,
   ChatMessage,
   EngineView,
   ModelRow,
   Settings,
+  UserAttachment,
 } from "../lib/types";
 import { useApp, type StreamState } from "../store";
 
@@ -83,6 +93,30 @@ function readAsDataUrl(file: File): Promise<string> {
     reader.onload = () => resolve(String(reader.result ?? ""));
     reader.onerror = () => reject(reader.error ?? new Error(i18n.t("chat.clipboardImageFailed")));
     reader.readAsDataURL(file);
+  });
+}
+
+/// 字节截断可能落在多字节字符中间：FileReader 会用 U+FFFD 替换残尾，
+/// 使解码结果超出字节上限。按码点回退到上限内的最长前缀。
+function trimToUtf8Limit(text: string): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= MAX_ATTACHMENT_TEXT_BYTES) return text;
+  let out = text;
+  while (encoder.encode(out).length > MAX_ATTACHMENT_TEXT_BYTES) {
+    const last = out.codePointAt(out.length - 1);
+    out = out.slice(0, out.length - (last !== undefined && last > 0xffff ? 2 : 1));
+  }
+  return out;
+}
+
+/// 拖入的文本/代码文件先截断再落盘：误拖几个 GB 的文件也不会整份进内存。
+function readAsTextSlice(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(trimToUtf8Limit(String(reader.result ?? "")));
+    reader.onerror = () => reject(reader.error ?? new Error(i18n.t("chat.fileReadFailed")));
+    reader.readAsText(file.slice(0, MAX_ATTACHMENT_TEXT_BYTES));
   });
 }
 
@@ -143,9 +177,11 @@ export function ChatPage() {
   const [switchPrompt, setSwitchPrompt] = useState<{
     text: string;
     images: string[];
+    files: AttachmentPick[];
     reason: string;
   } | null>(null);
   const [images, setImages] = useState<string[]>([]);
+  const [files, setFiles] = useState<AttachmentPick[]>([]);
   const [jumpVisible, setJumpVisible] = useState(false);
   const selectedRow = engine?.models.find((row) => row.id === model);
   // Drawing is an app-level capability: the text model decides when a picture
@@ -271,15 +307,16 @@ export function ChatPage() {
     }
   };
 
-  const doSend = async (text: string, attachments: string[]) => {
+  const doSend = async (text: string, images: string[], files: UserAttachment[]) => {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setSending(true);
     try {
-      const ok = await send(text, attachments, voiceMode);
+      const ok = await send(text, images, files, voiceMode);
       if (ok) {
         setDraft("");
         setImages([]);
+        setFiles([]);
         stickRef.current = true;
         requestAnimationFrame(() => scrollToBottom(scrollRef));
       }
@@ -292,9 +329,13 @@ export function ChatPage() {
   const submit = async () => {
     if (sendingRef.current) return;
     const text = draft.trim();
-    if (!text && images.length === 0) return;
+    if (!text && images.length === 0 && files.length === 0) return;
     if (streaming) return;
     if (videoMode && videoCapable) {
+      if (files.length) {
+        toast.warning(t("chat.videoFilesUnsupported"));
+        return;
+      }
       sendingRef.current = true;
       setSending(true);
       try {
@@ -332,6 +373,7 @@ export function ChatPage() {
       setSwitchPrompt({
         text,
         images,
+        files,
         reason: crossEngine
           ? t("chat.switchReasonCrossEngine", {
               from: engines.find((row) => row.id === activeEngineId)?.name ?? t("chat.currentEngine"),
@@ -341,7 +383,7 @@ export function ChatPage() {
       });
       return;
     }
-    await doSend(text, images);
+    await doSend(text, images, files);
   };
 
   // 换行快捷键是 ⌘Enter：先把光标处的选区替换成换行，再按新位置放回光标。
@@ -383,12 +425,22 @@ export function ChatPage() {
     }
   };
 
-  const addImages = async () => {
+  const addAttachments = async () => {
     try {
-      const picked = await api.pickImages();
-      if (picked.length) {
-        setImages((current) => [...current, ...picked].slice(0, MAX_ATTACHMENTS));
+      const picked = await api.pickAttachments();
+      if (!picked.length) return;
+      const room = MAX_ATTACHMENTS - images.length - files.length;
+      if (picked.length > room) {
+        toast.warning(t("chat.maxAttachments", { count: MAX_ATTACHMENTS }));
       }
+      const nextImages = [...images];
+      const nextFiles = [...files];
+      for (const pick of picked.slice(0, Math.max(room, 0))) {
+        if (pick.kind === "image") nextImages.push(pick.path);
+        else nextFiles.push(pick);
+      }
+      setImages(nextImages);
+      setFiles(nextFiles);
     } catch (error) {
       toast.error(errorMessage(error));
     }
@@ -410,9 +462,9 @@ export function ChatPage() {
     // 正常粘贴，避免抢走用户真正想贴的内容。
     if (text && !looksLikeImageReference(text)) return;
     event.preventDefault();
-    const slots = MAX_ATTACHMENTS - images.length;
+    const slots = MAX_ATTACHMENTS - images.length - files.length;
     if (slots <= 0) {
-      toast.warning(t("chat.maxImages", { count: MAX_ATTACHMENTS }));
+      toast.warning(t("chat.maxAttachments", { count: MAX_ATTACHMENTS }));
       return;
     }
     try {
@@ -429,33 +481,50 @@ export function ChatPage() {
     }
   };
 
-  const handleDropImages = async (files: File[]) => {
-    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
-    if (!imageFiles.length) return;
-    const slots = MAX_ATTACHMENTS - images.length;
+  const handleDropFiles = async (dropped: File[]) => {
+    const accepted = dropped.filter((file) => attachmentKindOf(file.name));
+    if (!accepted.length) return;
+    const slots = MAX_ATTACHMENTS - images.length - files.length;
     if (slots <= 0) {
-      toast.warning(t("chat.maxImages", { count: MAX_ATTACHMENTS }));
+      toast.warning(t("chat.maxAttachments", { count: MAX_ATTACHMENTS }));
       return;
     }
-    try {
-      const saved: string[] = [];
-      for (const file of imageFiles.slice(0, slots)) {
-        const dataUrl = await readAsDataUrl(file);
-        saved.push(await api.savePastedImage(dataUrl));
+    const savedImages: string[] = [];
+    const savedFiles: AttachmentPick[] = [];
+    // 单文件失败只提示该文件，不打断同批其余附件。
+    for (const file of accepted.slice(0, slots)) {
+      const kind = attachmentKindOf(file.name);
+      if (!kind) continue;
+      if (file.size === 0) {
+        toast.warning(t("chat.emptyAttachment", { name: file.name }));
+        continue;
       }
-      if (saved.length) {
-        setImages((current) => [...current, ...saved].slice(0, MAX_ATTACHMENTS));
+      try {
+        if (kind === "image") {
+          const dataUrl = await readAsDataUrl(file);
+          savedImages.push(await api.savePastedImage(dataUrl));
+          continue;
+        }
+        const text = await readAsTextSlice(file);
+        const path = await api.savePastedText(text, attachmentExt(file.name));
+        savedFiles.push({ path, kind, name: file.name });
+      } catch (error) {
+        toast.error(errorMessage(error));
       }
-    } catch (error) {
-      toast.error(errorMessage(error));
+    }
+    if (savedImages.length) {
+      setImages((current) => [...current, ...savedImages].slice(0, MAX_ATTACHMENTS));
+    }
+    if (savedFiles.length) {
+      setFiles((current) => [...current, ...savedFiles].slice(0, MAX_ATTACHMENTS));
     }
   };
 
   /// WebKit 对「只有位图」的剪贴板不派发 paste 事件，⌘V 看起来完全没反应。
   /// 按键后等一小会儿，如果没有任何 paste 事件，就直接读系统剪贴板。
   const pasteFromClipboard = async () => {
-    if (images.length >= MAX_ATTACHMENTS) {
-      toast.warning(t("chat.maxImages", { count: MAX_ATTACHMENTS }));
+    if (images.length + files.length >= MAX_ATTACHMENTS) {
+      toast.warning(t("chat.maxAttachments", { count: MAX_ATTACHMENTS }));
       return;
     }
     try {
@@ -605,9 +674,11 @@ export function ChatPage() {
               }
               onGoModels={() => openSettingsSection("models")}
               images={images}
-              onAddImages={() => void addImages()}
-              onDropImages={(files) => void handleDropImages(files)}
+              files={files}
+              onAddAttachments={() => void addAttachments()}
+              onDropFiles={(dropped) => void handleDropFiles(dropped)}
               onRemoveImage={(index) => setImages((current) => current.filter((_, at) => at !== index))}
+              onRemoveFile={(index) => setFiles((current) => current.filter((_, at) => at !== index))}
               onOpenParams={() => setParamsOpen(true)}
               textareaRef={textareaRef}
               scrollRef={scrollRef}
@@ -658,7 +729,7 @@ export function ChatPage() {
                 if (!switchPrompt) return;
                 const prompt = switchPrompt;
                 setSwitchPrompt(null);
-                void doSend(prompt.text, prompt.images);
+                void doSend(prompt.text, prompt.images, prompt.files);
               }}
             >
               {t("chat.continueSend")}
@@ -830,6 +901,17 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
               key={path}
               path={path}
               className="h-[96px] w-[96px] rounded-[12px] border border-line object-cover shadow-[0_1px_2px_rgba(0,0,0,0.08)] dark:shadow-none"
+            />
+          ))}
+        </div>
+      ) : null}
+      {message.userFiles.length ? (
+        <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
+          {message.userFiles.map((file) => (
+            <AttachmentChip
+              key={file.path}
+              name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
+              kind={attachmentKindOf(file.name) ?? "file"}
             />
           ))}
         </div>
@@ -1647,9 +1729,11 @@ function ChatComposer({
   onPickModel,
   onGoModels,
   images,
-  onAddImages,
-  onDropImages,
+  files,
+  onAddAttachments,
+  onDropFiles,
   onRemoveImage,
+  onRemoveFile,
   onOpenParams,
   textareaRef,
   scrollRef,
@@ -1681,9 +1765,11 @@ function ChatComposer({
   onPickModel: (engine: EngineView, model: ModelRow) => void;
   onGoModels: () => void;
   images: string[];
-  onAddImages: () => void;
-  onDropImages: (files: File[]) => void;
+  files: AttachmentPick[];
+  onAddAttachments: () => void;
+  onDropFiles: (files: File[]) => void;
   onRemoveImage: (index: number) => void;
+  onRemoveFile: (index: number) => void;
   onOpenParams: () => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -1764,7 +1850,7 @@ function ChatComposer({
         dragDepthRef.current = 0;
         setDragging(false);
         const files = Array.from(event.dataTransfer.files);
-        if (files.some((file) => file.type.startsWith("image/"))) onDropImages(files);
+        if (files.length) onDropFiles(files);
       }}
       className="overflow-visible"
     >
@@ -1819,9 +1905,9 @@ function ChatComposer({
         streaming={streaming}
         glow="streaming"
         dragging={dragging}
-        dropLabel={t("chat.dropImages")}
+        dropLabel={t("chat.dropAttachments")}
         attachments={
-          images.length ? (
+          images.length || files.length ? (
             <AnimatePresence initial={false}>
               {images.map((path, index) => {
                 const name =
@@ -1841,6 +1927,14 @@ function ChatComposer({
                   />
                 );
               })}
+              {files.map((file, index) => (
+                <AttachmentChip
+                  key={file.path}
+                  name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
+                  kind={file.kind}
+                  onRemove={() => onRemoveFile(index)}
+                />
+              ))}
             </AnimatePresence>
           ) : null
         }
@@ -1849,15 +1943,15 @@ function ChatComposer({
             <AttachButton
               size="md"
               icon="plus"
-              count={images.length}
-              label={t("chat.addImages")}
+              count={images.length + files.length}
+              label={t("chat.addAttachments")}
               tooltip={
-                images.length >= MAX_ATTACHMENTS
-                  ? t("chat.maxImages", { count: MAX_ATTACHMENTS })
-                  : t("chat.addImages")
+                images.length + files.length >= MAX_ATTACHMENTS
+                  ? t("chat.maxAttachments", { count: MAX_ATTACHMENTS })
+                  : t("chat.addAttachments")
               }
-              disabled={images.length >= MAX_ATTACHMENTS}
-              onClick={onAddImages}
+              disabled={images.length + files.length >= MAX_ATTACHMENTS}
+              onClick={onAddAttachments}
             />
             {videoCapable ? (
               <ComposerToggle
