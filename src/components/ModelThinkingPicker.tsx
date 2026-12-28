@@ -22,13 +22,10 @@ import {
 import type { EngineView, ModelRow, Settings } from "../lib/types";
 import { EngineMark } from "./Brand";
 
-/// Select 触发器去描边：库的 Select 触发按钮写死 border-line-strong/75（展开态
-/// border-accent-line、悬停 hover:border-line-strong），与输入框工具栏其余控件的
-/// Ghost-first 无框口径（AttachButton / ComposerToggle 的 border border-transparent）
-/// 不一致；库的悬停/展开态描边类特异性更高，连 hover 一并压掉。
-const GHOST_TRIGGER =
-  "[&>button]:border-transparent [&>button:hover]:border-transparent";
-
+// ghost / hideMenuScrollbar 为 midou-ui 0.4.6 起库内建：工具栏辅助下拉走
+// Ghost-first 无描边（与 AttachButton / ComposerToggle 同构），并压掉 WKWebView
+// 在入场动画期间对未溢出列表画出的假滚动条；overflow-y 保留，长模型列表仍
+// 可用滚轮与触控板滚动。
 /// 选项复合键：模型 id 只在引擎内唯一（同一权重可挂在多个引擎下），而
 /// Select 的值必须全局唯一，用「引擎\u0000模型」拼键并登记索引，选中变化
 /// 时还原回 (engine, model) 再交给 onPick，无需解析字符串。
@@ -147,7 +144,9 @@ export function ModelThinkingPicker({
           direction="up"
           align="right"
           menuWidth="max-content"
-          className={`w-[210px] ${GHOST_TRIGGER}`}
+          ghost
+          hideMenuScrollbar
+          className="w-[210px]"
           placeholder={value ? shortModel(value) : t("chat.pickModel")}
         />
       ) : (
@@ -180,7 +179,8 @@ export function ModelThinkingPicker({
         direction="up"
         align="right"
         menuWidth="max-content"
-        className={GHOST_TRIGGER}
+        ghost
+        hideMenuScrollbar
         onChange={(next) => {
           const settings = thinkingLevelToSettings(next);
           onThinkingChange(settings.mode, settings.effort);
