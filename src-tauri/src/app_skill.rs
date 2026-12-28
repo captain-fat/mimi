@@ -12,11 +12,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::engine::descriptor::EngineDescriptor;
 use crate::logs::{now_seconds, LogLine};
+use crate::metrics::RequestRecord;
 use crate::state::AppState;
 
 pub const TOOL_NAME: &str = "app_control";
@@ -26,6 +27,9 @@ const APP_DISPLAY_NAME: &str = "MIMI（咪咪）";
 /// 一次 `engine_logs` 结果的字符上限：引擎日志很吵，不能整段灌进上下文；
 /// 超限时保留最新的片段。
 const MAX_LOG_OUTPUT_CHARS: usize = 8000;
+
+/// `metrics` 展示的近期请求条数。
+const RECENT_REQUESTS_SHOWN: usize = 10;
 
 /// 内存趋势判定的涨跌阈值（字节）。低于它视为平稳——空闲时的正常抖动
 /// 不应该被报成泄漏。
@@ -247,6 +251,20 @@ fn engine_status(state: &AppState, engine: &str) -> String {
     lines.join("\n")
 }
 
+/// 日志来源白名单：当前引擎加 LogStore 会落盘的三个应用级来源。
+/// `set_param` 的审计记录走 `app`，模型靠这里读回。
+fn resolve_log_source(requested: Option<&str>, engine: &str) -> Result<String, String> {
+    match requested {
+        Some(source) if source == engine || matches!(source, "app" | "gateway" | "control") => {
+            Ok(source.to_string())
+        }
+        Some(source) => Err(format!(
+            "未知的日志来源：{source}。可用：{engine}（当前引擎）、app、gateway、control。"
+        )),
+        None => Ok(engine.to_string()),
+    }
+}
+
 /// 读日志：默认当前引擎，按关键字过滤，只保留最新片段。数据来自
 /// LogStore 的内存环形队列（与日志页、`/v1/logs` 同源）。
 fn engine_logs(state: &AppState, engine: &str, args: &Value) -> Result<String, String> {
@@ -255,17 +273,7 @@ fn engine_logs(state: &AppState, engine: &str, args: &Value) -> Result<String, S
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|source| !source.is_empty());
-    let source = match requested {
-        Some(source) if source == engine || matches!(source, "app" | "gateway" | "control") => {
-            source.to_string()
-        }
-        Some(source) => {
-            return Err(format!(
-                "未知的日志来源：{source}。可用：{engine}（当前引擎）、app、gateway、control。"
-            ))
-        }
-        None => engine.to_string(),
-    };
+    let source = resolve_log_source(requested, engine)?;
     let limit = args
         .get("lines")
         .and_then(Value::as_u64)
@@ -397,22 +405,10 @@ fn metrics_text(state: &AppState) -> String {
         lines.push("没有近期请求记录。".to_string());
     } else {
         lines.push("近期请求：".to_string());
-        for record in snapshot.recent.iter().rev().take(10) {
-            let outcome = match record.error.as_deref() {
-                Some(error) => format!("失败：{error}"),
-                None => format!("完成（{}）", record.finish_reason.as_deref().unwrap_or("?")),
-            };
-            lines.push(format!(
-                "  {} · {} · {}：提示 {} / 生成 {} tokens · {:.1}s · {}",
-                local_time(record.at),
-                record.engine,
-                record.model,
-                record.prompt_tokens,
-                record.completion_tokens,
-                record.duration_ms / 1000.0,
-                outcome
-            ));
-        }
+        lines.push(format_recent_requests(
+            &snapshot.recent,
+            RECENT_REQUESTS_SHOWN,
+        ));
     }
     if !snapshot.active.is_empty() {
         lines.push("进行中：".to_string());
@@ -430,6 +426,29 @@ fn metrics_text(state: &AppState) -> String {
         lines.push(format!(
             "{day} 用量：{} 次请求，{} 提示 tokens，{} 生成 tokens",
             usage.requests, usage.prompt_tokens, usage.completion_tokens
+        ));
+    }
+    lines.join("\n")
+}
+
+/// 近期请求行。`Meter` 是 push_front（`recent[0]` 最新），所以取最新
+/// `limit` 条再反序成时间顺序展示。
+fn format_recent_requests(recent: &[RequestRecord], limit: usize) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for record in recent.iter().take(limit).rev() {
+        let outcome = match record.error.as_deref() {
+            Some(error) => format!("失败：{error}"),
+            None => format!("完成（{}）", record.finish_reason.as_deref().unwrap_or("?")),
+        };
+        lines.push(format!(
+            "  {} · {} · {}：提示 {} / 生成 {} tokens · {:.1}s · {}",
+            local_time(record.at),
+            record.engine,
+            record.model,
+            record.prompt_tokens,
+            record.completion_tokens,
+            record.duration_ms / 1000.0,
+            outcome
         ));
     }
     lines.join("\n")
@@ -525,46 +544,33 @@ struct ParamPatch {
     reasoning_effort: Option<String>,
 }
 
-/// 解析并校验 set_param 参数。值域与 `Settings::clamp` 完全一致：越界在
-/// 这里拒绝并把原因还给模型，而不是静默钳制——模型需要知道它越界了。
+/// 解析并校验 set_param 参数。越界在这里拒绝并把原因还给模型，而不是
+/// 静默钳制——模型需要知道它越界了。值域以 `Settings::clamp` 为准
+/// （maxTokens 另加 1048576 的工具侧上限）。
+///
+/// 显式 null 视为「未提供」：native schema 会列出全部可选参数，部分模型
+/// 对不改的项发 null。字段存在但类型不对是硬错误——静默忽略会让模型
+/// 以为改动生效了。
 fn parse_set_param(args: &Value) -> Result<ParamPatch, String> {
-    let object = args.as_object().ok_or("set_param 的参数必须是对象")?;
-    let mut patch = ParamPatch::default();
-    if let Some(value) = object.get("temperature") {
-        patch.temperature = Some(number("temperature", value, 0.0, 2.0)?);
-    }
-    if let Some(value) = object.get("topP") {
-        patch.top_p = Some(number("topP", value, 0.01, 1.0)?);
-    }
-    if let Some(value) = object.get("topK") {
-        patch.top_k = Some(integer("topK", value, 0, 1000)?);
-    }
-    if let Some(value) = object.get("minP") {
-        patch.min_p = Some(number("minP", value, 0.0, 1.0)?);
-    }
-    if let Some(value) = object.get("presencePenalty") {
-        patch.presence_penalty = Some(number("presencePenalty", value, -2.0, 2.0)?);
-    }
-    if let Some(value) = object.get("repetitionPenalty") {
-        patch.repetition_penalty = Some(number("repetitionPenalty", value, 0.1, 2.0)?);
-    }
-    if let Some(value) = object.get("maxTokens") {
-        patch.max_tokens = Some(integer("maxTokens", value, 0, 1_048_576)?);
-    }
-    if let Some(value) = object.get("thinkingMode").and_then(Value::as_str) {
-        if matches!(value, "on" | "off") {
-            patch.thinking_mode = Some(value.to_string());
-        } else {
-            return Err("thinkingMode 只能是 on 或 off".to_string());
-        }
-    }
-    if let Some(value) = object.get("reasoningEffort").and_then(Value::as_str) {
-        if matches!(value, "low" | "medium" | "high" | "xhigh") {
-            patch.reasoning_effort = Some(value.to_string());
-        } else {
-            return Err("reasoningEffort 只能是 low、medium、high 或 xhigh".to_string());
-        }
-    }
+    let Some(object) = args.as_object() else {
+        return Err("set_param 的参数必须是对象".to_string());
+    };
+    let patch = ParamPatch {
+        temperature: optional_number(object, "temperature", 0.0, 2.0)?,
+        top_p: optional_number(object, "topP", 0.01, 1.0)?,
+        top_k: optional_integer(object, "topK", 0, 1000)?,
+        min_p: optional_number(object, "minP", 0.0, 1.0)?,
+        presence_penalty: optional_number(object, "presencePenalty", -2.0, 2.0)?,
+        repetition_penalty: optional_number(object, "repetitionPenalty", 0.1, 2.0)?,
+        max_tokens: optional_integer(object, "maxTokens", 0, 1_048_576)?,
+        thinking_mode: optional_choice(object, "thinkingMode", &["on", "off"], "on 或 off")?,
+        reasoning_effort: optional_choice(
+            object,
+            "reasoningEffort",
+            &["low", "medium", "high", "xhigh"],
+            "low / medium / high / xhigh",
+        )?,
+    };
     if patch == ParamPatch::default() {
         return Err(
             "set_param 至少要带一个参数：temperature、topP、topK、minP、presencePenalty、repetitionPenalty、maxTokens、thinkingMode、reasoningEffort。"
@@ -574,20 +580,69 @@ fn parse_set_param(args: &Value) -> Result<ParamPatch, String> {
     Ok(patch)
 }
 
-fn number(key: &str, value: &Value, min: f64, max: f64) -> Result<f64, String> {
-    let parsed = value.as_f64().ok_or_else(|| format!("{key} 必须是数字"))?;
-    if parsed < min || parsed > max {
-        return Err(format!("{key} 超出范围（{min}~{max}）"));
+fn optional_number(
+    object: &Map<String, Value>,
+    key: &str,
+    min: f64,
+    max: f64,
+) -> Result<Option<f64>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => {
+            let parsed = value
+                .as_f64()
+                .ok_or_else(|| format!("{key} 必须是数字，实际是 {}", json_type(value)))?;
+            if parsed < min || parsed > max {
+                return Err(format!("{key} 超出范围（{min}~{max}）"));
+            }
+            Ok(Some(parsed))
+        }
     }
-    Ok(parsed)
 }
 
-fn integer(key: &str, value: &Value, min: i64, max: i64) -> Result<i64, String> {
-    let parsed = value.as_i64().ok_or_else(|| format!("{key} 必须是整数"))?;
-    if parsed < min || parsed > max {
-        return Err(format!("{key} 超出范围（{min}~{max}）"));
+fn optional_integer(
+    object: &Map<String, Value>,
+    key: &str,
+    min: i64,
+    max: i64,
+) -> Result<Option<i64>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => {
+            let parsed = value
+                .as_i64()
+                .ok_or_else(|| format!("{key} 必须是整数，实际是 {}", json_type(value)))?;
+            if parsed < min || parsed > max {
+                return Err(format!("{key} 超出范围（{min}~{max}）"));
+            }
+            Ok(Some(parsed))
+        }
     }
-    Ok(parsed)
+}
+
+fn optional_choice(
+    object: &Map<String, Value>,
+    key: &str,
+    allowed: &[&str],
+    display: &str,
+) -> Result<Option<String>, String> {
+    match object.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) if allowed.contains(&value.as_str()) => Ok(Some(value.clone())),
+        Some(Value::String(_)) => Err(format!("{key} 只能是 {display}")),
+        Some(value) => Err(format!("{key} 必须是字符串，实际是 {}", json_type(value))),
+    }
+}
+
+fn json_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
 }
 
 /// 档 1 写入：采样参数直接生效（`run_turn` 每轮重读设置，同轮下一轮即
@@ -648,8 +703,10 @@ fn set_param(state: &Arc<AppState>, voice_replies: bool, args: &Value) -> Result
     }
     store.update(next)?;
     drop(store);
+    // 审计走既有的 `app` 来源：会落盘 desktop.log，`engine_logs source=app`
+    // 能读回（LogStore 的落盘表没有 `app_skill`，新来源只会留在内存环里）。
     state.log_line(
-        "app_skill",
+        "app",
         "info",
         &format!("app_control set_param：{}", changes.join("、")),
     );
@@ -834,5 +891,67 @@ mod tests {
         assert!(truncated);
         assert!(text.contains("line 49"));
         assert!(!text.contains("line 0\n"));
+    }
+
+    #[test]
+    fn set_param_treats_null_as_not_provided_and_rejects_wrong_types() {
+        let patch = parse_set_param(&json!({"temperature": 0.7, "topP": null}))
+            .expect("null 视为未提供，其余参数照常生效");
+        assert_eq!(patch.temperature, Some(0.7));
+        assert_eq!(patch.top_p, None);
+        assert!(parse_set_param(&json!({"thinkingMode": true}))
+            .unwrap_err()
+            .contains("必须是字符串"));
+        assert!(parse_set_param(&json!({"temperature": "hot"}))
+            .unwrap_err()
+            .contains("必须是数字"));
+        assert!(parse_set_param(&json!({"topK": 1.5}))
+            .unwrap_err()
+            .contains("必须是整数"));
+    }
+
+    #[test]
+    fn recent_requests_keep_the_newest_and_render_oldest_first() {
+        // Meter 是 push_front：recent[0] 最新。
+        let records: Vec<RequestRecord> = (0..15)
+            .map(|index| RequestRecord {
+                id: format!("req{index}"),
+                at: 1_700_000_000.0 + (15 - index) as f64,
+                model: format!("m{index:02}"),
+                engine: "omlx".to_string(),
+                protocol: "chat".to_string(),
+                client: "desktop".to_string(),
+                prompt_tokens: 10,
+                completion_tokens: 20,
+                cached_tokens: 0,
+                first_token_ms: None,
+                duration_ms: 1000.0,
+                decode_tps: None,
+                finish_reason: Some("stop".to_string()),
+                error: None,
+            })
+            .collect();
+        let text = format_recent_requests(&records, RECENT_REQUESTS_SHOWN);
+        for index in 0..10 {
+            assert!(text.contains(&format!("m{index:02}：")), "缺少 m{index:02}");
+        }
+        for index in 10..15 {
+            assert!(
+                !text.contains(&format!("m{index:02}：")),
+                "不应出现 m{index:02}"
+            );
+        }
+        // 时间顺序：较旧的 m09 在前，最新的 m00 在后。
+        let older = text.find("m09：").expect("包含 m09");
+        let newest = text.find("m00：").expect("包含 m00");
+        assert!(older < newest);
+    }
+
+    #[test]
+    fn log_source_whitelist_defaults_to_engine_and_rejects_unknown() {
+        assert_eq!(resolve_log_source(None, "omlx").unwrap(), "omlx");
+        assert_eq!(resolve_log_source(Some("app"), "omlx").unwrap(), "app");
+        assert_eq!(resolve_log_source(Some("omlx"), "omlx").unwrap(), "omlx");
+        assert!(resolve_log_source(Some("secrets"), "omlx").is_err());
     }
 }
