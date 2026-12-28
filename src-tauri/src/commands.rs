@@ -1768,6 +1768,13 @@ pub fn update_model_settings(
     Ok(crate::engine::model_settings::views(&engine, &stored))
 }
 
+/// app_control 档 2 动作确认窗的前端「允许/拒绝」。确认已过期（轮次取消
+/// 或窗已被处理）时报错，前端把窗关掉即可。
+#[tauri::command]
+pub fn resolve_app_control_confirm(id: String, approved: bool) -> Result<(), String> {
+    crate::app_skill::resolve_confirm(&id, approved)
+}
+
 /// Clear one model's settings so it follows the model's own defaults again.
 #[tauri::command]
 pub fn reset_model_settings(

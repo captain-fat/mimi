@@ -170,6 +170,7 @@ pub fn run() {
             commands::model_settings_fields,
             commands::update_model_settings,
             commands::reset_model_settings,
+            commands::resolve_app_control_confirm,
             commands::model_alias,
             commands::set_model_alias,
             commands::set_default_engine,

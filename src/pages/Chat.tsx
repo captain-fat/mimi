@@ -129,6 +129,16 @@ export function ChatPage() {
   const activeEngineId = useApp((state) => state.snapshot?.activeEngine);
   const settings = useApp((state) => state.snapshot?.settings);
   const selectedEngineId = useApp((state) => state.selectedEngine);
+  const pendingConfirms = useApp((state) => state.pendingConfirms);
+  const resolveToolConfirm = useApp((state) => state.resolveToolConfirm);
+  const confirmPrompt = pendingConfirms[0] ?? null;
+  const confirmOtherThread =
+    confirmPrompt !== null &&
+    chat !== undefined &&
+    confirmPrompt.threadId !== chat.activeThreadId;
+  const confirmThread = confirmOtherThread
+    ? chat?.threads.find((thread) => thread.id === confirmPrompt?.threadId)
+    : undefined;
   const selectedModel = useApp((state) => state.selectedModel);
   const switchModel = useApp((state) => state.switchModel);
   const switchingModel = useApp((state) => state.switchingModel);
@@ -744,6 +754,49 @@ export function ChatPage() {
           <EngineMark engine={engine?.id ?? ""} accent={engine?.accent} size={20} />
           <span className="truncate">{model}</span>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(confirmPrompt)}
+        onClose={() => confirmPrompt && void resolveToolConfirm(confirmPrompt.confirmId, false)}
+        title={t("chat.toolConfirmTitle")}
+        width={430}
+        closeLabel={t("common.close")}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => confirmPrompt && void resolveToolConfirm(confirmPrompt.confirmId, false)}
+            >
+              {t("chat.cancel")}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => confirmPrompt && void resolveToolConfirm(confirmPrompt.confirmId, true)}
+            >
+              {t("chat.toolConfirmApprove")}
+            </Button>
+          </>
+        }
+      >
+        {confirmThread ? (
+          <p className="text-[11px] text-ink3">{confirmThread.title}</p>
+        ) : null}
+        <p className="text-[12.5px] leading-5 text-ink2">
+          {confirmPrompt?.title}: {confirmPrompt?.summary}
+        </p>
+        {confirmPrompt?.restartRequired ? (
+          <div className="mt-2 rounded-lg bg-well px-2.5 py-2 text-[11px] text-ink2">
+            {t("chat.toolConfirmRestart")}
+          </div>
+        ) : null}
+        {confirmPrompt?.details.length ? (
+          <ul className="mt-2 space-y-1 text-[12px] leading-5 text-ink3">
+            {confirmPrompt.details.map((detail, index) => (
+              <li key={index}>{detail}</li>
+            ))}
+          </ul>
+        ) : null}
       </Modal>
 
       <ParamsModal
