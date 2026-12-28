@@ -19,20 +19,19 @@ import {
   useOverlayEscape,
 } from "midou-ui";
 
-/// 对话历史侧边栏：对话页左侧栏的主体内容。外壳——推开式布局、收起态
-/// 悬浮双键触发器、右缘拖拽调宽与窄窗抽屉降级——由 Chat.tsx 里的
-/// ChatSidebarLayout 承载；这里只负责侧栏自身的页头、搜索、分组列表与
-/// 空态。置顶、原地重命名与删除走库的行级 Portal 菜单，删除带菜单内
+/// 对话历史侧边栏：对话页左侧栏的主体内容。外壳——推开式布局、右缘拖拽
+/// 调宽与窄窗抽屉降级——由 Chat.tsx 里的 ChatSidebarLayout 承载；折叠/展开
+/// 与新建对话统一在顶栏左簇（Chrome.tsx），页头只留标题、计数与搜索，
+/// onClose 仅服务 Escape 收起。这里只负责侧栏自身的页头、搜索、分组列表
+/// 与空态。置顶、原地重命名与删除走库的行级 Portal 菜单，删除带菜单内
 /// 二次点击确认防误删。
 export function ChatHistorySidebar({
   open,
   onClose,
-  onNewChat,
   streamingThreadIds,
 }: {
   open: boolean;
   onClose: () => void;
-  onNewChat: () => void;
   streamingThreadIds: ReadonlySet<string>;
 }) {
   const { t } = useTranslation();
@@ -103,15 +102,11 @@ export function ChatHistorySidebar({
           </span>
         </span>
       }
-      onClose={onClose}
-      onNewChat={onNewChat}
       searchValue={query}
       onSearchChange={setQuery}
       searchPlaceholder={t("chat.searchTitles")}
       searchClearLabel={t("common.clearSearch")}
       labels={{
-        close: t("chat.collapseHistory"),
-        newChat: t("chat.newChatAction"),
         moreActions: t("chat.threadActions"),
         pin: t("chat.pin"),
         unpin: t("chat.unpin"),

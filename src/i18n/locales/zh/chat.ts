@@ -11,6 +11,7 @@ export default {
   newChat: "新对话",
   newChatAction: "新建对话",
   collapseHistory: "收起对话历史",
+  expandHistory: "展开对话历史",
   history: "对话历史",
   resizeSidebar: "拖拽调整宽度，双击重置",
   backgroundRunning: "{{count}} 个对话生成中",

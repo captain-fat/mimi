@@ -11,6 +11,7 @@ export default {
   newChat: "New chat",
   newChatAction: "New chat",
   collapseHistory: "Collapse history",
+  expandHistory: "Expand history",
   history: "Chat history",
   resizeSidebar: "Drag to resize, double-click to reset",
   backgroundRunning: "{{count}} conversations generating",

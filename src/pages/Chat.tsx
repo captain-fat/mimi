@@ -30,7 +30,6 @@ import {
   AttachmentChip,
   Button,
   Callout,
-  ChatSidebarFloatingTrigger,
   ChatSidebarLayout,
   Collapsible,
   Composer,
@@ -101,7 +100,6 @@ export function ChatPage() {
   const switchingModel = useApp((state) => state.switchingModel);
   const openSettingsSection = useApp((state) => state.openSettingsSection);
   const applyChat = useApp((state) => state.applyChat);
-  const startNewChat = useApp((state) => state.startNewChat);
   const send = useApp((state) => state.send);
   const generateVideo = useApp((state) => state.generateVideo);
   const stop = useApp((state) => state.stop);
@@ -139,8 +137,9 @@ export function ChatPage() {
   const livePhase = phase && phase.threadId === activeThreadId ? phase.phase : null;
 
   const [paramsOpen, setParamsOpen] = useState(false);
-  // 历史侧边栏是页内状态：切走页面不保留，回到对话页从收起开始。
-  const [historyOpen, setHistoryOpen] = useState(false);
+  // 历史侧边栏开合状态上收到 store：顶栏折叠按钮与 ⌘B 共用。
+  const historyOpen = useApp((state) => state.historyOpen);
+  const setHistoryOpen = useApp((state) => state.setHistoryOpen);
   const [switchPrompt, setSwitchPrompt] = useState<{
     text: string;
     images: string[];
@@ -174,8 +173,8 @@ export function ChatPage() {
   useEffect(() => {
     if (!voiceCapable) setVoiceMode(false);
   }, [voiceCapable]);
-  // 对话页切走后仍常驻以复用已渲染的 DOM；挂在 body 上的弹层与历史面板
-  // 需要手动复位，维持原来「离开即关闭」的语义。
+  // 对话页切走后仍常驻以复用已渲染的 DOM；挂在 body 上的弹层需要手动
+  // 复位（历史侧边栏的收起重置在 store.setPage 里），维持原来「离开即关闭」的语义。
   useEffect(() => {
     let prev = useApp.getState().page;
     return useApp.subscribe((state) => {
@@ -183,7 +182,6 @@ export function ChatPage() {
       const leftChat = prev === "chat" && state.page !== "chat";
       prev = state.page;
       if (!leftChat) return;
-      setHistoryOpen(false);
       setParamsOpen(false);
       setSwitchPrompt(null);
     });
@@ -487,49 +485,26 @@ export function ChatPage() {
   const threadTitle = activeThread?.title?.trim() || "";
 
   return (
-    // 对话历史侧边栏由库的 ChatSidebarLayout 承载：收起时左上角留一枚悬浮
-    // 双键触发器（新建 + 展开，聚合后台生成状态徽点），展开时推开对话区，
-    // 右缘可拖拽调宽，窄窗口自动降级为遮罩抽屉。
+    // 对话历史侧边栏由库的 ChatSidebarLayout 承载：折叠/展开与新建入口都在
+    // 顶栏左簇（见 Chrome.tsx），这里只承载推开式布局、右缘拖拽调宽与窄窗
+    // 遮罩抽屉降级。
     <ChatSidebarLayout
       open={historyOpen}
       onOpenChange={setHistoryOpen}
       defaultWidth={280}
       sidebarAriaLabel={t("chat.history")}
       resizeLabel={t("chat.resizeSidebar")}
-      floatingTrigger={
-        <ChatSidebarFloatingTrigger
-          onOpen={() => setHistoryOpen(true)}
-          onNewChat={() => void startNewChat()}
-          statusSummary={
-            streamingThreadIds.size > 0
-              ? { running: streamingThreadIds.size }
-              : undefined
-          }
-          statusTextFormatter={(summary) =>
-            summary.running
-              ? t("chat.backgroundRunning", { count: summary.running })
-              : undefined
-          }
-          openLabel={t("chat.history")}
-          newChatLabel={t("chat.newChatAction")}
-          newChatShortcut="⌘N"
-        />
-      }
       sidebar={
         <ChatHistorySidebar
           open={historyOpen}
           onClose={() => setHistoryOpen(false)}
-          onNewChat={() => {
-            setHistoryOpen(false);
-            void startNewChat();
-          }}
           streamingThreadIds={streamingThreadIds}
         />
       }
     >
       <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas">
-        {/* 页内页头：标题居中；左侧悬浮双键触发器由 ChatSidebarLayout 在收起
-            态渲染，展开侧边栏后让位给侧栏页头的收起与新建按钮。 */}
+        {/* 页内页头：标题居中；折叠/展开与新建对话统一在顶栏左簇（Chrome.tsx），
+            页头不再重复任何控件。 */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12 bg-gradient-to-b from-canvas via-canvas/90 to-transparent"

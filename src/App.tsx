@@ -146,6 +146,14 @@ function MainApp() {
         void state.startNewChat();
         return;
       }
+      if (event.code === "KeyB") {
+        // 折叠/展开对话历史侧边栏：与顶栏左簇同作用域，只在对话页响应。
+        if (state.page !== "chat") return;
+        event.preventDefault();
+        state.setCommandPaletteOpen(false);
+        state.setHistoryOpen(!state.historyOpen);
+        return;
+      }
       const targetPage = numberPages[event.code];
       if (targetPage) {
         event.preventDefault();
