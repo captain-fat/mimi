@@ -26,14 +26,17 @@ import { LocalImage } from "../components/LocalImage";
 import { MarkdownView } from "../components/Markdown";
 import { ModelThinkingPicker } from "../components/ModelThinkingPicker";
 import {
-  AttachButton,
   AttachmentChip,
-  Button,
-  Callout,
-  ChatSidebarLayout,
-  Collapsible,
+  AttachButton,
   Composer,
   ComposerToggle,
+  SendButton,
+} from "../components/ChatComposerParts";
+import { ChatSidebarLayout } from "../components/ChatSidebarParts";
+import {
+  Button,
+  Callout,
+  Collapsible,
   Icon,
   Input,
   MenuDivider,
@@ -42,7 +45,6 @@ import {
   Pill,
   PulseDot,
   Segmented,
-  SendButton,
   Slider,
   Spinner,
   Tag,
