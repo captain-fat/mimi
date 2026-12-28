@@ -1800,8 +1800,17 @@ async fn execute_call(
         // 应用技能作用于本次对话自己的引擎：不需要工作区，也不需要助手
         // 运行时，直接读应用已有的状态。
         let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
-        return match crate::app_skill::run_tool(state, engine, model, voice_replies, &args, cancel)
-            .await
+        return match crate::app_skill::run_tool(
+            state,
+            engine,
+            model,
+            thread_id,
+            turn_id,
+            voice_replies,
+            &args,
+            cancel,
+        )
+        .await
         {
             Ok(text) => CallOutcome::text(text),
             Err(error) => CallOutcome::text(format!("app_control 调用失败：{error}")),

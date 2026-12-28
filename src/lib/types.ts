@@ -345,6 +345,18 @@ export interface ToolResult {
   content: string;
 }
 
+/// 应用内模型 app_control 档 2 动作提议的变更，等待用户在确认窗里决定。
+export interface ToolConfirm {
+  confirmId: string;
+  threadId: string;
+  turnId: string;
+  action: string;
+  title: string;
+  summary: string;
+  details: string[];
+  restartRequired: boolean;
+}
+
 export interface ToolActivity {
   callId: string;
   name: string;

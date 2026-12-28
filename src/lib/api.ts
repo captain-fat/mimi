@@ -74,6 +74,9 @@ export const api = {
   updateSettings: (settings: Settings) =>
     call<Settings>("update_settings", { settings }),
 
+  resolveAppControlConfirm: (id: string, approved: boolean) =>
+    call<void>("resolve_app_control_confirm", { id, approved }),
+
   engines: () => call<EngineView[]>("engines"),
   refreshPacks: () => call<EngineView[]>("refresh_packs"),
   hubSearch: (args: {

@@ -26,6 +26,7 @@ import type {
   Settings,
   ToolActivity,
   ToolCall,
+  ToolConfirm,
   UserAttachment,
   Workspace,
 } from "./lib/types";
@@ -101,6 +102,7 @@ interface Payloads {
     status: "running" | "done";
     result?: string;
   };
+  "chat://tool_confirm": ToolConfirm;
   "download://progress": DownloadTask;
   "settings://changed": Settings;
   "models://changed": { engine: string; model?: string };
@@ -134,6 +136,9 @@ interface AppStore {
   liveDecodeRate: StabilizedRate;
   streaming: Record<string, StreamState>;
   chatPhase: { threadId: string; turnId: string; phase: string } | null;
+  /// app_control 档 2 动作的待决确认窗队列：后端暂停工具调用，等用户点
+  /// 「允许/拒绝」。
+  pendingConfirms: ToolConfirm[];
   /// 当前由后端原生播放器播放的语音文件；null 表示没有在播。
   speechPlayback: { path: string; playing: boolean } | null;
   fullscreenMode: FullscreenMode;
@@ -158,6 +163,7 @@ interface AppStore {
   setFullscreenMode: (mode: FullscreenMode) => void;
   setActiveWorkspaceId: (id: string | null) => void;
   updateSettings: (patch: Partial<Settings>) => Promise<boolean>;
+  resolveToolConfirm: (id: string, approved: boolean) => Promise<void>;
   send: (
     text: string,
     images?: string[],
@@ -620,6 +626,7 @@ export const useApp = create<AppStore>((set, get) => ({
   liveDecodeRate: { value: null, isLive: false, isHolding: false },
   streaming: {},
   chatPhase: null,
+  pendingConfirms: [],
   speechPlayback: null,
   fullscreenMode: "none",
   activeWorkspaceId: null,
@@ -960,6 +967,9 @@ export const useApp = create<AppStore>((set, get) => ({
         if (!snapshot) return;
         set({ snapshot: { ...snapshot, settings } });
       }),
+      on<Payloads["chat://tool_confirm"]>("chat://tool_confirm", (confirm) => {
+        set((s) => ({ pendingConfirms: [...s.pendingConfirms, confirm] }));
+      }),
       on<Payloads["models://changed"]>("models://changed", () => {
         scheduleRefresh(250);
       }),
@@ -1236,6 +1246,15 @@ export const useApp = create<AppStore>((set, get) => ({
     } finally {
       settingsInflight -= 1;
     }
+  },
+
+  resolveToolConfirm: async (id, approved) => {
+    try {
+      await api.resolveAppControlConfirm(id, approved);
+    } catch {
+      // 确认已过期（轮次先取消或窗已被处理）：从队列移除即可。
+    }
+    set((s) => ({ pendingConfirms: s.pendingConfirms.filter((c) => c.confirmId !== id) }));
   },
 
   send: async (text, images = [], files = [], voiceReplies) => {
