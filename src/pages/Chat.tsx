@@ -1255,6 +1255,7 @@ function MessageMedia({ message }: { message: ChatMessage }) {
               <button type="button" onClick={() => open(path)} className="block">
                 <LocalImage
                   path={path}
+                  eager={paths.length === 1}
                   className={
                     paths.length === 1
                       ? sticker

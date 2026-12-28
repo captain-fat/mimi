@@ -41,6 +41,9 @@ export function GalleryPage() {
   const supportDir = useApp((state) => state.snapshot?.supportDir);
   const [tab, setTab] = useState<"image" | "video">("image");
   const [active, setActive] = useState<GalleryItem | null>(null);
+  // 懒加载观察器的 root：画廊滚动容器是内层 overflow-y-auto，root=null 取视口时
+  // 祖先裁剪会吃掉 rootMargin 预加载带，必须把容器传给观察器。
+  const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
 
   const items = useMemo(() => {
     const rows: GalleryItem[] = [];
@@ -154,7 +157,10 @@ export function GalleryPage() {
         }
       />
 
-      <div className="mx-auto w-full max-w-[1120px] min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-8 pt-4">
+      <div
+        ref={setScrollRoot}
+        className="mx-auto w-full max-w-[1120px] min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-8 pt-4"
+      >
         {visible.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, y: 6 }}
@@ -191,6 +197,7 @@ export function GalleryPage() {
                 >
                   <LocalImage
                     path={item.path}
+                    lazyRoot={scrollRoot}
                     className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
                   />
                   <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3.5 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
@@ -261,6 +268,7 @@ export function GalleryPage() {
                 <LocalImage
                   key={active.id}
                   path={active.path}
+                  eager
                   className="max-h-[62vh] w-full object-contain"
                 />
               )}

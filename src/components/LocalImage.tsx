@@ -24,11 +24,17 @@ export function LocalImage({
   alt,
   className,
   placeholderClassName,
+  eager,
+  lazyRoot,
 }: {
   path: string;
   alt?: string;
   className?: string;
   placeholderClassName?: string;
+  /** 挂载即挂 src 读取，不推迟：槽位无固定尺寸、依赖内在宽高的单图 / 弹层预览。 */
+  eager?: boolean;
+  /** 懒加载观察器的滚动容器（如画廊的 overflow-y-auto 视口）；缺省用视口。 */
+  lazyRoot?: HTMLElement | null;
 }) {
   const { t } = useTranslation();
   const [fallback, setFallback] = useState<{ path: string; url: string } | null>(() => {
@@ -41,8 +47,14 @@ export function LocalImage({
   // 原生 loading="lazy" 的触发阈值跟网速挂钩，本地盘上 WebKit 几乎立刻全量开读，
   // 画廊几十张图一次性解码就是「突然出现」的卡顿。用 IntersectionObserver 把
   // src 推迟到卡片进入视口附近再挂，真正按需加载。
+  // armed 由 armedPath 派生：path 一变即失效，不靠 effect 同步重置，避免「先挂
+  // 旧 src 再重置」的双次请求，也避免占位 DOM 阶段的观察器竞态。
   const imgRef = useRef<HTMLImageElement>(null);
-  const [armed, setArmed] = useState(false);
+  const [armedPath, setArmedPath] = useState<string | null>(null);
+  const armed = eager || armedPath === path;
+  // 与渲染分支同条件：占位阶段 <img> 不挂载，观察器 effect 依赖它，
+  // 等图片节点出现后再挂观察器。
+  const showImg = !failed && (!assetFailed || Boolean(cached));
 
   useEffect(() => {
     setFallback((current) => {
@@ -52,22 +64,23 @@ export function LocalImage({
     });
     setAssetFailed(false);
     setFailed(false);
-    setArmed(false);
   }, [path]);
 
   useEffect(() => {
-    if (armed) return;
+    if (armed || !showImg) return;
     const node = imgRef.current;
     if (!node) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setArmed(true);
+        if (entries.some((entry) => entry.isIntersecting)) setArmedPath(path);
       },
-      { rootMargin: "600px 0px" },
+      // rootMargin 只相对 root 扩展；画廊滚动容器是内层 overflow-y-auto，root=null
+      // 取视口时祖先裁剪会把 margin 吃掉，调用方须传滚动容器作 lazyRoot。
+      { root: lazyRoot ?? null, rootMargin: "600px 0px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, [armed, path]);
+  }, [armed, path, showImg, lazyRoot]);
 
   // asset 协议拒绝（scope 外的用户附件）时才发一次 IPC，别在 onError 里重复发。
   useEffect(() => {
@@ -111,7 +124,7 @@ export function LocalImage({
     <img
       ref={imgRef}
       src={armed ? (cached ?? convertFileSrc(path)) : undefined}
-      alt={alt ?? t("common.attachment")}
+      alt={armed ? (alt ?? t("common.attachment")) : ""}
       className={className}
       loading="lazy"
       decoding="async"
