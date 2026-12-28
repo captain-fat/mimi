@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AppMark } from "../components/Brand";
+import { PoweredByCard } from "../components/PoweredByCard";
 import { UpdateCard } from "../components/UpdateCard";
 import {
   AccentPicker,
@@ -881,6 +882,7 @@ export function SettingsPage() {
                   </Row>
                 ) : null}
               </SettingsGroup>
+              <PoweredByCard />
             </div>
           ) : null}
         </Reveal>
