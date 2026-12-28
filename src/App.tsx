@@ -116,7 +116,8 @@ function MainApp() {
     }
   }, [page]);
 
-  // 全局快捷键：⌘K 命令面板、⌘N 新对话、⌘, 设置、⌘1/⌘2 切页。
+  // 全局快捷键：⌘K 命令面板、⌘N 新对话、⌘, 设置、⌘B 折叠/展开对话侧边栏
+  // （仅对话页）、⌘1/⌘2 切页。
   useEffect(() => {
     const numberPages: Record<string, PageId> = {
       Digit1: "chat",

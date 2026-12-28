@@ -1430,8 +1430,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSettingsSection: (settingsSection) => set({ settingsSection }),
 
-  openSettingsSection: (settingsSection) =>
-    set({ settingsSection, page: "settings" }),
+  openSettingsSection: (settingsSection) => {
+    // 切页收口到 setPage：离开对话页时 historyOpen 随之重置回收起，
+    // lastPage 也与正常切页同口径落盘；已在设置页时 setPage 提前返回，
+    // 只切分区。
+    get().setPage("settings");
+    set({ settingsSection });
+  },
 
   applyChat: (chat) => {
     const { snapshot, activeWorkspaceId } = get();
