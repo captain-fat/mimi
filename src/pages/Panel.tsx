@@ -12,6 +12,10 @@ import {
   GlowFrame,
   Icon,
   Spinner,
+  toast,
+  type Tone,
+} from "midou-ui";
+import {
   TrayActionButton,
   TrayActionGrid,
   TrayHeader,
@@ -19,9 +23,7 @@ import {
   TraySessionList,
   TraySessionRow,
   TrayTrendCard,
-  toast,
-  type Tone,
-} from "midou-ui";
+} from "../components/PanelTrayParts";
 import { api, errorMessage } from "../lib/api";
 import { isImageModel } from "../lib/capabilities";
 import {

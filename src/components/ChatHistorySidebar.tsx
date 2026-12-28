@@ -13,11 +13,9 @@ import {
   ChatSessionGroup,
   ChatSessionItem,
   ChatSidebar,
-  Empty,
   getHighestSessionStatus,
-  toast,
-  useOverlayEscape,
-} from "midou-ui";
+} from "./ChatSidebarParts";
+import { Empty, toast, useOverlayEscape } from "midou-ui";
 
 /// 对话历史侧边栏：对话页左侧栏的主体内容。外壳——推开式布局、右缘拖拽
 /// 调宽与窄窗抽屉降级——由 Chat.tsx 里的 ChatSidebarLayout 承载；折叠/展开
