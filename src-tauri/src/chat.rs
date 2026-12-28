@@ -1165,7 +1165,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     while rounds < 8 {
         rounds += 1;
         let mut settings = state.settings.read().value.clone();
-        let mut tool_definitions: Vec<Value> = Vec::new();
+        // 应用技能无条件开放：诊断 MIMI 自身不依赖任何已安装模型，所以
+        // 每个引擎都拿到它；身份块同时告诉模型自己运行在哪个应用里。
+        let mut tool_definitions: Vec<Value> = vec![crate::app_skill::tool_definition()];
         if let Some(tool) = &image_tool {
             tool_definitions.push(tool.clone());
         }
@@ -1173,13 +1175,17 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
             tool_definitions.push(tool.clone());
         }
         let tools_enabled = !tool_definitions.is_empty();
-        let mut blocks = vec![current_time_context()];
+        let mut blocks = vec![
+            current_time_context(),
+            crate::app_skill::identity_context(&descriptor, request.model),
+        ];
         if image_tool.is_some() {
             blocks.push(crate::images::guidance(&image_models, tool_capable));
         }
         if speech_tool.is_some() {
             blocks.push(crate::tts::guidance(&speech_models, tool_capable));
         }
+        blocks.push(crate::app_skill::guidance(tool_capable));
         if request.voice_replies {
             blocks.push(crate::tts::voice_reply_guidance());
         }
@@ -1524,6 +1530,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                 image_allowance,
                 speech_allowance,
                 request.voice_replies,
+                request.engine,
+                request.model,
                 call,
                 &request.cancel,
             )
@@ -1707,6 +1715,8 @@ async fn execute_call(
     image_allowance: usize,
     speech_allowance: usize,
     voice_replies: bool,
+    engine: &str,
+    model: &str,
     call: &ToolCall,
     cancel: &CancellationToken,
 ) -> CallOutcome {
@@ -1784,6 +1794,17 @@ async fn execute_call(
                 speech_text: Some(generated.text),
             },
             Err(error) => CallOutcome::text(format!("语音生成失败：{error}")),
+        };
+    }
+    if call.name == crate::app_skill::TOOL_NAME {
+        // 应用技能作用于本次对话自己的引擎：不需要工作区，也不需要助手
+        // 运行时，直接读应用已有的状态。
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return match crate::app_skill::run_tool(state, engine, model, voice_replies, &args, cancel)
+            .await
+        {
+            Ok(text) => CallOutcome::text(text),
+            Err(error) => CallOutcome::text(format!("app_control 调用失败：{error}")),
         };
     }
     // 工具箱配方是之前唯一的兜底分支；它随插件能力一起移除了。没有工具认领的
