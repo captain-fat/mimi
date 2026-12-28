@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
+mod app_skill;
 mod attachments;
 mod audio;
 mod chat;
