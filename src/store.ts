@@ -114,6 +114,9 @@ interface AppStore {
   /// 实时日志单独存放：逐行替换 snapshot 会让所有订阅者跟着重渲染。
   logs: LogLine[];
   page: PageId;
+  /// 对话历史侧边栏的开合状态：顶栏折叠按钮与 ⌘B 共用。默认收起；
+  /// 离开对话页时重置回收起，保留原页内状态的语义。
+  historyOpen: boolean;
   loading: boolean;
   fatal: string | null;
   selectedEngine: string | null;
@@ -144,6 +147,7 @@ interface AppStore {
   init: () => Promise<void>;
   refresh: () => Promise<void>;
   setPage: (page: PageId) => void;
+  setHistoryOpen: (open: boolean) => void;
   setSettingsSection: (section: string) => void;
   /// 打开设置页并切到指定分区（引擎、模型、画廊、日志等）。
   openSettingsSection: (section: string) => void;
@@ -599,6 +603,7 @@ export const useApp = create<AppStore>((set, get) => ({
   snapshot: null,
   logs: [],
   page: "overview",
+  historyOpen: false,
   loading: true,
   fatal: null,
   selectedEngine: null,
@@ -1081,12 +1086,15 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
+  setHistoryOpen: (open) => set({ historyOpen: open }),
+
   setPage: (page) => {
     const { page: current } = get();
     if (current === page) return;
+    // 离开对话页时收起历史侧边栏，保留原页内状态的语义：回到对话页从收起开始。
     // 只切 page，不顺手重建 snapshot.settings：订阅 settings 的常驻页面
     // 不该因为翻页而重渲染。lastPage 落盘前在去抖回调里读取最新 settings 补上。
-    set({ page });
+    set(current === "chat" ? { page, historyOpen: false } : { page });
     if (lastPageTimer !== null) window.clearTimeout(lastPageTimer);
     lastPageTimer = window.setTimeout(() => {
       lastPageTimer = null;
@@ -1422,8 +1430,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
   setSettingsSection: (settingsSection) => set({ settingsSection }),
 
-  openSettingsSection: (settingsSection) =>
-    set({ settingsSection, page: "settings" }),
+  openSettingsSection: (settingsSection) => {
+    // 切页收口到 setPage：离开对话页时 historyOpen 随之重置回收起，
+    // lastPage 也与正常切页同口径落盘；已在设置页时 setPage 提前返回，
+    // 只切分区。
+    get().setPage("settings");
+    set({ settingsSection });
+  },
 
   applyChat: (chat) => {
     const { snapshot, activeWorkspaceId } = get();

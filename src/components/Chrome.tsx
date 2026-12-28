@@ -36,6 +36,23 @@ export function Topbar() {
   const engines = useApp((state) => state.snapshot?.engines) ?? [];
   const page = useApp((state) => state.page);
   const setPage = useApp((state) => state.setPage);
+  const historyOpen = useApp((state) => state.historyOpen);
+  const setHistoryOpen = useApp((state) => state.setHistoryOpen);
+  const startNewChat = useApp((state) => state.startNewChat);
+  // 只订阅原始拼接值：流式分片不再逐帧带动顶栏重渲染（与对话页同口径）。
+  const streamingKey = useApp((state) =>
+    Object.values(state.streaming)
+      .map((stream) => stream.threadId)
+      .sort()
+      .join("\0"),
+  );
+  const backgroundCount = streamingKey ? streamingKey.split("\0").length : 0;
+  // 对话标题只订阅字符串：会话标题变化才带动顶栏重渲染。
+  const threadTitle = useApp((state) => {
+    const chat = state.snapshot?.chat;
+    const activeThreadId = chat?.activeThreadId;
+    return chat?.threads.find((thread) => thread.id === activeThreadId)?.title?.trim() ?? "";
+  });
   const selectedEngine = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
   const switchingModel = useApp((state) => state.switchingModel);
@@ -171,10 +188,57 @@ export function Topbar() {
         className={cx(
           // 库 Toolbar 的玻璃质感口径：canvas 80% + backdrop 模糊，描边 --line。
           "flex h-[52px] shrink-0 items-center gap-3 border-b border-line bg-[color-mix(in_oklab,var(--canvas)_80%,transparent)] pr-4 backdrop-blur-lg",
-          // 非全屏时给红绿灯留出左上角；页名由各页自己画，顶栏不再重复。
-          fullscreen ? "pl-6" : "pl-[84px]",
+          // 给红绿灯留出左上角；全屏也不回收占位：红绿灯是悬浮显现的系统
+          // 控件，回收成 pl-6 会盖住顶栏左簇。页名由各页自己画，顶栏不再重复。
+          "pl-[84px]",
         )}
       >
+        {/* 对话页专属左簇：折叠/展开与新建对话，落在红绿灯右侧。收起态的
+            悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。 */}
+        {page === "chat" ? (
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+            <span className="relative inline-flex">
+              <Button
+                variant="ghost"
+                size="iconSm"
+                icon="clock"
+                active={historyOpen}
+                aria-label={
+                  historyOpen
+                    ? t("chat.collapseHistory")
+                    : t("chat.expandHistory")
+                }
+                aria-pressed={historyOpen}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              />
+              {backgroundCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
+                >
+                  <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
+                </span>
+              ) : null}
+            </span>
+            <Button
+              variant="ghost"
+              size="iconSm"
+              icon="compose"
+              aria-label={t("chat.newChatAction")}
+              onClick={() => {
+                setHistoryOpen(false);
+                void startNewChat();
+              }}
+            />
+            {/* 对话标题紧跟新建按钮：超长截断，宽度由左簇与右簇之间的剩余空间决定。 */}
+            {threadTitle ? (
+              <span className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
+                {threadTitle}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="ml-auto flex shrink-0 items-center gap-3">
           <div className="flex h-[32px] shrink-0 items-center rounded-full p-[3px]">
             {/* 状态不再单独占一枚点：颜色信号并入右侧启停按钮的图标色

@@ -116,7 +116,8 @@ function MainApp() {
     }
   }, [page]);
 
-  // 全局快捷键：⌘K 命令面板、⌘N 新对话、⌘, 设置、⌘1/⌘2 切页。
+  // 全局快捷键：⌘K 命令面板、⌘N 新对话、⌘, 设置、⌘B 折叠/展开对话侧边栏
+  // （仅对话页）、⌘1/⌘2 切页。
   useEffect(() => {
     const numberPages: Record<string, PageId> = {
       Digit1: "chat",
@@ -144,6 +145,14 @@ function MainApp() {
         event.preventDefault();
         state.setCommandPaletteOpen(false);
         void state.startNewChat();
+        return;
+      }
+      if (event.code === "KeyB") {
+        // 折叠/展开对话历史侧边栏：与顶栏左簇同作用域，只在对话页响应。
+        if (state.page !== "chat") return;
+        event.preventDefault();
+        state.setCommandPaletteOpen(false);
+        state.setHistoryOpen(!state.historyOpen);
         return;
       }
       const targetPage = numberPages[event.code];
