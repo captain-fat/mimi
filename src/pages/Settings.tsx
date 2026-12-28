@@ -368,7 +368,10 @@ export function SettingsPage() {
                   </div>
                   <div className="mt-3.5 flex items-center gap-2.5">
                     <AccentPicker
-                      value={toAccentTheme(draft.accentPreset) ?? undefined}
+                      // midou-ui 0.4.8 起 value 支持 null = 不选中任何预设点：
+                      // 自定义色（"custom"）时不再回落 undefined 跟随 Provider
+                      // 而误亮某个预设圆点。
+                      value={toAccentTheme(draft.accentPreset)}
                       onChange={(next) => {
                         setDraft({ ...draft, accentPreset: next, accentSeed: null });
                         void save({ accentPreset: next, accentSeed: null }, t("settings.accentUpdated"));

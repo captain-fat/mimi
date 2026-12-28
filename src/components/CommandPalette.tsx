@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  CommandPalette as MidouCommandPalette,
   copyText,
-  cx,
   Icon,
-  Kbd,
   Pill,
   toast,
-  useOverlayEscape,
-  usePresence,
+  type CommandItem,
   type IconName,
 } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
@@ -80,23 +78,13 @@ export function CommandPalette() {
   const updateSettings = useApp((state) => state.updateSettings);
   const startNewChat = useApp((state) => state.startNewChat);
 
-  const { mounted, state } = usePresence(open, 160);
   const [query, setQuery] = useState("");
-  const [activeIndex, setActiveIndex] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
-  const closePalette = useCallback(() => setOpen(false), [setOpen]);
 
-  // Escape only closes the palette while it is the topmost overlay, so ⌘K
-  // stacked over a modal does not tear the modal down with it.
-  useOverlayEscape(open, closePalette, { preventDefault: true });
-
+  // 打开时重置搜索词；输入框自动聚焦、Esc 顶层 overlay 语义（⌘K 叠在 Modal
+  // 上不会连带撕掉 Modal）与键盘导航均由库 CommandPalette 内部处理。
   useEffect(() => {
     if (!open) return;
     setQuery("");
-    setActiveIndex(0);
-    const raf = requestAnimationFrame(() => inputRef.current?.focus());
-    return () => cancelAnimationFrame(raf);
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
@@ -285,195 +273,94 @@ export function CommandPalette() {
     t,
   ]);
 
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return items;
+  /// 库 CommandItem 映射：组名经 i18n 呈现；模型项的 EngineMark 与量化/常驻
+  /// 胶囊进右侧 badge 槽（icon 槽只收库 IconName，品牌标识进不了左槽）；
+  /// 快捷键由库内建 Kbd 渲染。
+  const commandItems = useMemo<CommandItem[]>(
+    () =>
+      items.map((item) => ({
+        id: item.id,
+        group:
+          item.group === "页面导航"
+            ? t("palette.groupPages")
+            : item.group === "快捷操作"
+              ? t("palette.groupActions")
+              : t("palette.groupLocalModels"),
+        title: item.label,
+        subtitle: item.subtitle,
+        keywords: item.keywords ? [item.keywords] : [],
+        icon: item.icon,
+        shortcut: item.shortcut ? [item.shortcut] : [],
+        badge:
+          item.engine ||
+          item.model?.quantization ||
+          item.loaded ||
+          item.active ? (
+            <span className="flex shrink-0 items-center gap-1.5">
+              {item.engine ? (
+                <EngineMark
+                  engine={item.engine.id}
+                  accent={item.engine.accent}
+                  size={18}
+                />
+              ) : null}
+              {item.model?.quantization ? (
+                <Pill tone="neutral" className="h-[18px] px-1.5 font-mono text-[10px]">
+                  {item.model.quantization}
+                </Pill>
+              ) : null}
+              {item.loaded ? (
+                <Pill tone="good" dot className="h-[18px] px-1.5 text-[10px]">
+                  {t("palette.resident")}
+                </Pill>
+              ) : null}
+              {item.active ? (
+                <Icon name="check" size={13} className="text-accent" />
+              ) : null}
+            </span>
+          ) : undefined,
+        onSelect: () => {
+          void item.run();
+        },
+      })),
+    [items, t],
+  );
+
+  /// 搜索语义与旧手写版一致：空白分词、全部命中（标题+副标题+keywords）。
+  /// 库默认过滤是单子串全匹配，不适合多词搜索，故显式传入。
+  const commandFilter = useCallback((item: CommandItem, rawQuery: string) => {
+    const needle = rawQuery.trim().toLowerCase();
+    if (!needle) return true;
     const tokens = needle.split(/\s+/).filter(Boolean);
-    return items.filter((item) => {
-      const hay = `${item.label} ${item.subtitle ?? ""} ${item.keywords ?? ""}`.toLowerCase();
-      return tokens.every((token) => hay.includes(token));
-    });
-  }, [items, query]);
+    const hay =
+      `${item.title} ${item.subtitle ?? ""} ${item.keywords?.join(" ") ?? ""}`.toLowerCase();
+    return tokens.every((token) => hay.includes(token));
+  }, []);
 
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
-      if (!filtered.length) return;
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setActiveIndex((index) => (index + 1) % filtered.length);
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        setActiveIndex((index) => (index - 1 + filtered.length) % filtered.length);
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        const chosen = filtered[activeIndex];
-        if (chosen) {
-          setOpen(false);
-          void chosen.run();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, filtered, activeIndex, setOpen]);
-
-  useEffect(() => {
-    const container = listRef.current;
-    if (!container) return;
-    const target = container.querySelector<HTMLElement>(`[data-idx="${activeIndex}"]`);
-    target?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, filtered.length]);
-
-  const grouped = useMemo(() => {
-    const order: PaletteItem["group"][] = ["页面导航", "快捷操作", "切换本机模型"];
-    const sections: Array<{ group: PaletteItem["group"]; rows: Array<{ item: PaletteItem; index: number }> }> = [];
-    let cursor = 0;
-    const indexMap = new Map<string, number>();
-    for (const item of filtered) {
-      indexMap.set(item.id, cursor);
-      cursor += 1;
-    }
-    for (const group of order) {
-      const rows = filtered
-        .filter((item) => item.group === group)
-        .map((item) => ({ item, index: indexMap.get(item.id) ?? 0 }));
-      if (rows.length) sections.push({ group, rows });
-    }
-    return sections;
-  }, [filtered]);
-
-  if (!mounted) return null;
-  const closing = state === "closing";
+  /// 底部结果计数与库组件用同一过滤器；query 由本组件受控，可本地算出。
+  const filteredCount = useMemo(
+    () => commandItems.filter((item) => commandFilter(item, query)).length,
+    [commandItems, commandFilter, query],
+  );
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-start justify-center px-4 pt-[14vh]">
-      <div
-        className={cx(
-          "glass-scrim absolute inset-0",
-          closing ? "animate-backdrop-out" : "animate-backdrop-in",
-        )}
-        onClick={closing ? undefined : () => setOpen(false)}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("palette.dialogLabel")}
-        className={cx(
-          "glass-panel relative flex w-full max-w-[580px] flex-col overflow-hidden rounded-[18px]",
-          closing ? "animate-modal-out pointer-events-none" : "animate-modal-in",
-        )}
-      >
-        <div className="flex h-[52px] items-center gap-3 border-b border-line px-4">
-          <Icon name="search" size={16} className="shrink-0 text-ink3" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("palette.searchPlaceholder")}
-            className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-ink3"
-          />
-          <Kbd>Esc</Kbd>
-        </div>
-
-        <div ref={listRef} className="max-h-[410px] overflow-y-auto overflow-x-hidden p-2">
-          {grouped.length === 0 ? (
-            <div className="py-12 text-center text-[12.5px] text-ink3">
-              {t("palette.noResults")}
-            </div>
-          ) : (
-            grouped.map((section) => (
-              <div key={section.group} className="mb-2.5 last:mb-0">
-                <div className="px-2.5 py-1 text-[11px] font-medium tracking-[0.02em] text-ink3">
-                  {section.group === "页面导航"
-                    ? t("palette.groupPages")
-                    : section.group === "快捷操作"
-                      ? t("palette.groupActions")
-                      : t("palette.groupLocalModels")}
-                </div>
-                {section.rows.map(({ item, index }) => {
-                  const selected = index === activeIndex;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      data-idx={index}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onClick={() => {
-                        setOpen(false);
-                        void item.run();
-                      }}
-                      className={cx(
-                        "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors duration-100 tactile",
-                        selected
-                          ? "bg-well text-ink"
-                          : "border border-transparent text-ink2 hover:bg-well/55",
-                      )}
-                    >
-                      {item.engine ? (
-                        <EngineMark
-                          engine={item.engine.id}
-                          accent={item.engine.accent}
-                          size={22}
-                        />
-                      ) : item.icon ? (
-                        <span
-                          className={cx(
-                            "flex h-6 w-6 shrink-0 items-center justify-center",
-                            selected ? "text-accent" : "text-ink3",
-                          )}
-                        >
-                          <Icon name={item.icon} size={14} />
-                        </span>
-                      ) : null}
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-[13px] font-medium text-ink">
-                            {item.label}
-                          </span>
-                          {item.model?.quantization ? (
-                            <Pill tone="neutral" className="h-[18px] px-1.5 font-mono text-[10px]">
-                              {item.model.quantization}
-                            </Pill>
-                          ) : null}
-                          {item.loaded ? (
-                            <Pill tone="good" dot className="h-[18px] px-1.5 text-[10px]">
-                              {t("palette.resident")}
-                            </Pill>
-                          ) : null}
-                        </div>
-                        {item.subtitle ? (
-                          <div className="truncate text-[11px] text-ink3">
-                            {item.subtitle}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      {item.active ? (
-                        <Icon name="check" size={13} className="shrink-0 text-accent" />
-                      ) : null}
-                      {item.shortcut ? (
-                        <Kbd className="shrink-0">{item.shortcut}</Kbd>
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            ))
-          )}
-        </div>
-
-        <div className="flex items-center justify-between border-t border-line bg-well/35 px-4 py-2 text-[11px] text-ink3">
+    <MidouCommandPalette
+      open={open}
+      onClose={() => setOpen(false)}
+      items={commandItems}
+      query={query}
+      onQueryChange={setQuery}
+      filter={commandFilter}
+      placeholder={t("palette.searchPlaceholder")}
+      emptyText={t("palette.noResults")}
+      ariaLabel={t("palette.dialogLabel")}
+      maxWidth={580}
+      footer={
+        <>
           <span>{t("palette.footerHint")}</span>
-          <span className="num">{t("palette.resultCount", { count: filtered.length })}</span>
-        </div>
-      </div>
-    </div>
+          <span className="num">{t("palette.resultCount", { count: filteredCount })}</span>
+        </>
+      }
+    />
   );
 }

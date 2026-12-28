@@ -29,6 +29,8 @@ export default {
   noEnginesDetail: "Model ownership is determined by engines. Install a pack first, then local weights will appear here.",
   goEngineSettings: "Go to engine settings",
   searchModels: "Search models",
+  pickerSearch: "Search models…",
+  pickerNoMatch: "No matching models",
   engineNoWeights: "This engine has no weights yet. Download one from the model hub.",
   noMatchModels: "No matching models. Clear the search or change the capability filter.",
 
