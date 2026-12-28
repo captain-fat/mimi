@@ -829,7 +829,7 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       on<Payloads["chat://done"]>("chat://done", (payload) => {
         clearPendingDelta(payload.turnId);
-        const { snapshot, streaming } = get();
+        const { snapshot, streaming, pendingConfirms } = get();
         if (!snapshot) return;
         const nextStreaming = { ...streaming };
         delete nextStreaming[payload.turnId];
@@ -853,6 +853,8 @@ export const useApp = create<AppStore>((set, get) => ({
           },
           streaming: nextStreaming,
           chatPhase: null,
+          // 轮次结束：把这一轮残留的确认窗一并清掉（后端已把过期确认按拒绝处理）。
+          pendingConfirms: pendingConfirms.filter((c) => c.turnId !== payload.turnId),
         });
         if (payload.interrupted) {
           toast.info(i18n.t("app.generationStopped"));
@@ -861,7 +863,7 @@ export const useApp = create<AppStore>((set, get) => ({
       }),
       on<Payloads["chat://error"]>("chat://error", (payload) => {
         clearPendingDelta(payload.turnId);
-        const { snapshot, streaming } = get();
+        const { snapshot, streaming, pendingConfirms } = get();
         if (!snapshot) return;
         const nextStreaming = { ...streaming };
         delete nextStreaming[payload.turnId];
@@ -883,6 +885,8 @@ export const useApp = create<AppStore>((set, get) => ({
           },
           streaming: nextStreaming,
           chatPhase: null,
+          // 轮次结束：把这一轮残留的确认窗一并清掉（后端已把过期确认按拒绝处理）。
+          pendingConfirms: pendingConfirms.filter((c) => c.turnId !== payload.turnId),
         });
         toast.error(payload.message);
       }),
@@ -1251,8 +1255,9 @@ export const useApp = create<AppStore>((set, get) => ({
   resolveToolConfirm: async (id, approved) => {
     try {
       await api.resolveAppControlConfirm(id, approved);
-    } catch {
-      // 确认已过期（轮次先取消或窗已被处理）：从队列移除即可。
+    } catch (error) {
+      // 确认已过期（轮次已结束或取消）：后端已按拒绝处理，告知用户而不是静默吞掉。
+      toast.info(errorMessage(error));
     }
     set((s) => ({ pendingConfirms: s.pendingConfirms.filter((c) => c.confirmId !== id) }));
   },

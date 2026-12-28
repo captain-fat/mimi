@@ -91,7 +91,7 @@ pub fn tool_definition() -> Value {
                     "repetitionPenalty": {"type": "number", "description": "set_param：重复惩罚，0.1~2。"},
                     "maxTokens": {"type": "integer", "description": "set_param：最大生成 token 数，0 表示不限制；set_model_setting：模型级最大输出，0~1048576，可传 null 清除。"},
                     "thinkingMode": {"type": "string", "enum": ["on", "off"], "description": "set_param：思考模式，即输入框旁的思考模式开关（全局设置）。"},
-                    "reasoningEffort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "set_param：全局思考等级，即输入框旁的思考等级选择器（界面跟随，从下一次请求生效）；set_model_setting：模型级默认推理强度（请求未指定强度时才用），可传 null 清除。"},
+                    "reasoningEffort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "set_param：全局思考等级，即输入框旁的思考等级选择器（界面跟随，从下一次请求生效）；set_model_setting：模型级默认推理强度（请求未指定强度时才用；MTPLX 另接受 auto），可传 null 清除。"},
                     "contextWindow": {"type": "integer", "description": "set_model_setting：上下文窗口，1024~2000000；传 null 清除并跟随模型默认。"},
                     "thinkingBudget": {"type": "integer", "description": "set_model_setting：思考预算（思考 token 上限），0~1048576；传 null 清除。"},
                     "value": {"type": "string", "description": "set_system_prompt：新的系统提示内容；空字符串表示清除。"},
@@ -854,8 +854,9 @@ const SETTING_TITLES: [(&str, &str); 4] = [
     ("thinkingBudget", "思考预算"),
 ];
 
-/// 解析并校验模型级设置补丁，返回 `model_settings::apply` 与 oMLX API 都
-/// 接受的补丁对象（null = 清除该项，跟随模型默认）。
+/// 解析并校验模型级设置补丁的通用部分：值域与类型（null = 清除该项，跟随
+/// 模型默认）。引擎相关的收敛在 `validate_engine_support` 与
+/// `build_omlx_patch` 里做——同一概念各引擎的 flag 与可用值不同。
 fn parse_model_setting_patch(args: &Value) -> Result<Value, String> {
     let Some(object) = args.as_object() else {
         return Err("set_model_setting 的参数必须是对象".to_string());
@@ -894,13 +895,14 @@ fn parse_model_setting_patch(args: &Value) -> Result<Value, String> {
             match value {
                 Value::Null => Value::Null,
                 Value::String(value)
-                    if matches!(value.as_str(), "none" | "low" | "medium" | "high" | "xhigh") =>
+                    if matches!(value.as_str(), "auto" | "low" | "medium" | "high" | "xhigh") =>
                 {
                     json!(value)
                 }
                 Value::String(_) => {
                     return Err(
-                        "reasoningEffort 只能是 none、low、medium、high 或 xhigh".to_string()
+                        "reasoningEffort 只能是 auto、low、medium、high 或 xhigh（各引擎可用值不同，以引擎为准）"
+                            .to_string()
                     )
                 }
                 value => {
@@ -929,6 +931,78 @@ fn integer_value(key: &str, value: &Value, min: i64, max: i64) -> Result<i64, St
         return Err(format!("{key} 超出范围（{min}~{max}）"));
     }
     Ok(parsed)
+}
+
+/// 引擎支持与值域校验，在确认窗之前做：别让用户确认一个注定失败的变更。
+/// `flag_for` 为 None 表示引擎没有这个参数——写进去会被 `arguments()` 静默
+/// 丢弃，与模型页把它灰掉是同一回事，必须报错而不是让模型以为写成功了。
+/// reasoningEffort 另按引擎 parser 收敛：MTPLX 认 auto，其余只给模型页的
+/// 四档；"none" 不在任何下拉或 parser 里，存进去会让引擎下次启动卡在
+/// argparse。oMLX 的模型级推理设置是 enable_thinking 开关，不吃强度字符串。
+fn validate_engine_support(engine: &str, patch: &Value) -> Result<(), String> {
+    let Some(object) = patch.as_object() else {
+        return Ok(());
+    };
+    for (key, value) in object {
+        if key == "reasoningEffort" && engine == "omlx" {
+            return Err(
+                "oMLX 的模型级推理设置是 enable_thinking 开关（在模型页操作），不支持强度字符串。"
+                    .to_string(),
+            );
+        }
+        if engine != "omlx" && crate::engine::model_settings::flag_for(engine, key).is_none() {
+            return Err(format!(
+                "引擎 {engine} 不支持模型设置 {key}（模型页会显示为不可用），请换键或在模型页操作。"
+            ));
+        }
+        if key == "reasoningEffort" {
+            if let Value::String(effort) = value {
+                let allowed: &[&str] = match engine {
+                    "mtplx" => &["auto", "low", "medium", "high", "xhigh"],
+                    _ => &["low", "medium", "high", "xhigh"],
+                };
+                if !allowed.contains(&effort.as_str()) {
+                    return Err(format!(
+                        "引擎 {engine} 的 reasoningEffort 只支持 {}。",
+                        allowed.join("、")
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 通用键 → oMLX 字段映射。oMLX 的设置 API 只认它自己的 snake_case 字段名
+/// （见 docs/model-settings.md 的对照表），未知键会被它忽略——直接写通用键
+/// 会静默无效，响应里还报成功。oMLX 只有 thinking_budget_enabled 打开时才
+/// 读 thinking_budget_tokens，只写数字同样是静默无效，所以成对写。
+fn build_omlx_patch(patch: &Value) -> Result<Value, String> {
+    let Some(object) = patch.as_object() else {
+        return Err("set_model_setting 的参数必须是对象".to_string());
+    };
+    let mut mapped = Map::new();
+    for (key, value) in object {
+        match key.as_str() {
+            "contextWindow" => {
+                mapped.insert("max_context_window".to_string(), value.clone());
+            }
+            "maxTokens" => {
+                mapped.insert("max_tokens".to_string(), value.clone());
+            }
+            "thinkingBudget" => {
+                mapped.insert("thinking_budget_tokens".to_string(), value.clone());
+                mapped.insert(
+                    "thinking_budget_enabled".to_string(),
+                    json!(!value.is_null()),
+                );
+            }
+            other => {
+                return Err(format!("oMLX 不支持模型设置 {other}。"));
+            }
+        }
+    }
+    Ok(Value::Object(mapped))
 }
 
 /// 模型级设置的当前值（确认窗展示旧值用）。oMLX 的设置由它自己管理，
@@ -987,6 +1061,13 @@ async fn set_model_setting(
     tier2_guard(voice_replies)?;
     let target = target_model(args, model);
     let patch = parse_model_setting_patch(args)?;
+    // 引擎支持与值域校验在确认窗之前：别让用户确认一个注定失败的变更。
+    validate_engine_support(engine, &patch)?;
+    let omlx_patch = if engine == "omlx" {
+        Some(build_omlx_patch(&patch)?)
+    } else {
+        None
+    };
     let changes: Vec<String> = patch
         .as_object()
         .map(|object| {
@@ -1026,14 +1107,14 @@ async fn set_model_setting(
         );
         return Err("用户拒绝了这次变更。不要重试同一变更，可以向用户说明情况。".to_string());
     }
-    if engine == "omlx" {
+    if let Some(omlx_patch) = omlx_patch {
         let port = state
             .runtime
             .view(engine)
             .and_then(|view| view.port)
             .or_else(|| state.config.read().config(engine).port)
             .ok_or_else(|| "oMLX 没有在运行，无法更新它的设置。请先启动引擎。".to_string())?;
-        let result = crate::engine::omlx_admin::update(state, port, &target, &patch).await?;
+        let result = crate::engine::omlx_admin::update(state, port, &target, &omlx_patch).await?;
         state.log_line(
             "app",
             "info",
@@ -1098,9 +1179,21 @@ async fn use_model(
     }
     let layout = crate::models::pack_layout(&state.paths, engine);
     let installed = crate::models::installed_models(&state.paths, engine, layout);
-    if !installed.iter().any(|row| row.id == target) {
+    let row = installed
+        .iter()
+        .find(|row| row.id == target)
+        .ok_or_else(|| {
+            format!("模型 {target} 没有安装在引擎 {engine} 上；只能切换到当前引擎已安装的模型。")
+        })?;
+    // 图像/语音模型是辅助能力，不是对话权重：前端也不把它们放进聊天模型
+    // 选择器。切过去会把扩散/TTS 权重写成前台槽的 last_model。
+    if row
+        .capabilities
+        .iter()
+        .any(|capability| matches!(capability.as_str(), "image" | "speech" | "audio"))
+    {
         return Err(format!(
-            "模型 {target} 没有安装在引擎 {engine} 上；只能切换到当前引擎已安装的模型。"
+            "模型 {target} 是图像/语音能力模型，不能作为对话模型切换；图像与语音由对应工具自动选用。"
         ));
     }
     let req = ConfirmRequest {
@@ -1567,5 +1660,42 @@ mod tests {
         assert!(parse_model_setting_patch(&json!({"thinkingBudget": 1.5})).is_err());
         assert!(parse_model_setting_patch(&json!({"reasoningEffort": "ultra"})).is_err());
         assert!(parse_model_setting_patch(&json!({"reasoningEffort": 3})).is_err());
+        // "none" 不在任何下拉或 parser 里，存进去会让引擎下次启动卡在 argparse。
+        assert!(parse_model_setting_patch(&json!({"reasoningEffort": "none"})).is_err());
+        // auto 只有部分引擎（MTPLX）认；通用解析放行，引擎校验再收敛。
+        assert!(parse_model_setting_patch(&json!({"reasoningEffort": "auto"})).is_ok());
+    }
+
+    #[test]
+    fn omlx_patch_maps_generic_keys_to_omlx_fields() {
+        let patch = json!({
+            "contextWindow": 65536,
+            "maxTokens": 4096,
+            "thinkingBudget": 2048,
+        });
+        let mapped = build_omlx_patch(&patch).expect("映射");
+        assert_eq!(mapped["max_context_window"], json!(65536));
+        assert_eq!(mapped["max_tokens"], json!(4096));
+        assert_eq!(mapped["thinking_budget_tokens"], json!(2048));
+        // oMLX 只有 enabled 打开时才读预算：只写数字是静默无效。
+        assert_eq!(mapped["thinking_budget_enabled"], json!(true));
+        let cleared = build_omlx_patch(&json!({"thinkingBudget": null})).expect("清除");
+        assert!(cleared["thinking_budget_tokens"].is_null());
+        assert_eq!(cleared["thinking_budget_enabled"], json!(false));
+    }
+
+    #[test]
+    fn engine_support_check_rejects_unsupported_keys_and_effort_values() {
+        // flag_for 为 None：引擎没有这个参数，写进去会被 arguments() 静默丢弃。
+        assert!(validate_engine_support("splash", &json!({"maxTokens": 4096})).is_err());
+        assert!(validate_engine_support("mtplx", &json!({"thinkingBudget": 2048})).is_err());
+        assert!(validate_engine_support("mlx-serve", &json!({"reasoningEffort": "low"})).is_err());
+        // 值域按引擎收敛：MTPLX 认 auto，其余只有模型页的四档。
+        assert!(validate_engine_support("mtplx", &json!({"reasoningEffort": "auto"})).is_ok());
+        assert!(validate_engine_support("splash", &json!({"reasoningEffort": "auto"})).is_err());
+        assert!(validate_engine_support("splash", &json!({"reasoningEffort": "xhigh"})).is_ok());
+        // oMLX 的模型级推理设置是 enable_thinking 开关，不吃强度字符串。
+        assert!(validate_engine_support("omlx", &json!({"reasoningEffort": "high"})).is_err());
+        assert!(validate_engine_support("omlx", &json!({"contextWindow": 65536})).is_ok());
     }
 }

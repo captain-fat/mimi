@@ -132,6 +132,13 @@ export function ChatPage() {
   const pendingConfirms = useApp((state) => state.pendingConfirms);
   const resolveToolConfirm = useApp((state) => state.resolveToolConfirm);
   const confirmPrompt = pendingConfirms[0] ?? null;
+  const confirmOtherThread =
+    confirmPrompt !== null &&
+    chat !== undefined &&
+    confirmPrompt.threadId !== chat.activeThreadId;
+  const confirmThread = confirmOtherThread
+    ? chat?.threads.find((thread) => thread.id === confirmPrompt?.threadId)
+    : undefined;
   const selectedModel = useApp((state) => state.selectedModel);
   const switchModel = useApp((state) => state.switchModel);
   const switchingModel = useApp((state) => state.switchingModel);
@@ -772,6 +779,9 @@ export function ChatPage() {
           </>
         }
       >
+        {confirmThread ? (
+          <p className="text-[11px] text-ink3">{confirmThread.title}</p>
+        ) : null}
         <p className="text-[12.5px] leading-5 text-ink2">
           {confirmPrompt?.title}: {confirmPrompt?.summary}
         </p>
