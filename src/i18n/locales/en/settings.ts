@@ -114,7 +114,6 @@ export default {
   saveChatParams: "Save chat parameters",
   // about
   aboutTagline: "Local inference engine, chat, and a dual-dialect gateway",
-  aboutDesktopRebuild: "Desktop rebuild",
   // app update
   updateTitle: "App update",
   updateDetailIdle: "Checked automatically at startup; you can also check manually",
