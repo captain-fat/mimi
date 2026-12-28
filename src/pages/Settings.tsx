@@ -847,9 +847,6 @@ export function SettingsPage() {
                     <div className="text-[16px] font-semibold tracking-[-0.015em] text-ink">咪咪 {version}</div>
                     <div className="mt-0.5 text-[12px] text-ink3">{t("settings.aboutTagline")}</div>
                   </div>
-                  <Pill tone="accent" className="ml-auto">
-                    {t("settings.aboutDesktopRebuild")}
-                  </Pill>
                 </div>
               </Card>
               <UpdateCard />

@@ -114,7 +114,6 @@ export default {
   saveChatParams: "保存对话参数",
   // about
   aboutTagline: "本地推理引擎、对话与双方言网关",
-  aboutDesktopRebuild: "桌面重构",
   // app update
   updateTitle: "应用更新",
   updateDetailIdle: "启动时自动检查，也可手动检查",
