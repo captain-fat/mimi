@@ -47,6 +47,12 @@ export function Topbar() {
       .join("\0"),
   );
   const backgroundCount = streamingKey ? streamingKey.split("\0").length : 0;
+  // 对话标题只订阅字符串：会话标题变化才带动顶栏重渲染。
+  const threadTitle = useApp((state) => {
+    const chat = state.snapshot?.chat;
+    const activeThreadId = chat?.activeThreadId;
+    return chat?.threads.find((thread) => thread.id === activeThreadId)?.title?.trim() ?? "";
+  });
   const selectedEngine = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
   const switchingModel = useApp((state) => state.switchingModel);
@@ -190,7 +196,7 @@ export function Topbar() {
         {/* 对话页专属左簇：折叠/展开与新建对话，落在红绿灯右侧。收起态的
             悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。 */}
         {page === "chat" ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
             <span className="relative inline-flex">
               <Button
                 variant="ghost"
@@ -224,6 +230,12 @@ export function Topbar() {
                 void startNewChat();
               }}
             />
+            {/* 对话标题紧跟新建按钮：超长截断，宽度由左簇与右簇之间的剩余空间决定。 */}
+            {threadTitle ? (
+              <span className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
+                {threadTitle}
+              </span>
+            ) : null}
           </div>
         ) : null}
 

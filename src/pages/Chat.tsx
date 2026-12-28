@@ -481,9 +481,6 @@ export function ChatPage() {
   const workspaceName = activeThread?.workspaceId
     ? workspaces.find((workspace) => workspace.path === activeThread.workspaceId)?.name ?? null
     : null;
-  // 标题只在首轮对话结束后由模型生成；会话开始前页头留空。
-  const threadTitle = activeThread?.title?.trim() || "";
-
   return (
     // 对话历史侧边栏由库的 ChatSidebarLayout 承载：折叠/展开与新建入口都在
     // 顶栏左簇（见 Chrome.tsx），这里只承载推开式布局、右缘拖拽调宽与窄窗
@@ -503,20 +500,8 @@ export function ChatPage() {
       }
     >
       <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas">
-        {/* 页内页头：标题居中；折叠/展开与新建对话统一在顶栏左簇（Chrome.tsx），
-            页头不再重复任何控件。 */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-10 h-12 bg-gradient-to-b from-canvas via-canvas/90 to-transparent"
-        />
-        {threadTitle ? (
-          <h2
-            className="glass-panel pointer-events-none absolute left-1/2 top-2.5 z-20 flex h-[30px] w-max -translate-x-1/2 items-center truncate rounded-full px-3.5 text-center text-[13px] font-semibold tracking-[-0.01em] text-ink"
-            style={{ maxWidth: "min(520px, calc(100% - 160px))" }}
-          >
-            {threadTitle}
-          </h2>
-        ) : null}
+        {/* 对话标题与折叠/展开、新建对话统一在顶栏左簇（Chrome.tsx），
+            对话区顶部不再画页头与渐隐遮罩。 */}
         {isEmpty ? (
           <div
             aria-hidden="true"
