@@ -18,8 +18,8 @@ import { createPortal } from "react-dom";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
-import { AppMark, EngineMark } from "../components/Brand";
-import { FamilyMark } from "../components/FamilyMark";
+import { EngineMark } from "../components/Brand";
+import { AssistantTrace } from "../components/AssistantTrace";
 import { ChatHistorySidebar } from "../components/ChatHistorySidebar";
 import { LocalImage } from "../components/LocalImage";
 import { MarkdownView } from "../components/Markdown";
@@ -42,11 +42,9 @@ import {
   MenuItem,
   Modal,
   Pill,
-  PulseDot,
   Segmented,
   Slider,
   Spinner,
-  Tag,
   Textarea,
   ThinkingIndicator,
   copyText,
@@ -61,7 +59,6 @@ import { api, errorMessage } from "../lib/api";
 import {
   attachmentExt,
   attachmentKindOf,
-  basicModel,
   duration,
   maskToolMarkup,
   stateLabel,
@@ -75,7 +72,7 @@ import type {
   Settings,
   UserAttachment,
 } from "../lib/types";
-import { useApp, type StreamState } from "../store";
+import { useApp } from "../store";
 
 /// 输入框一次最多几张附件：与原生版的视觉输入上限一致。
 const MAX_ATTACHMENTS = 4;
@@ -667,7 +664,6 @@ export function ChatPage() {
                   key={message.id}
                   message={message}
                   turnId={message.id}
-                  engine={engine}
                   voiceMode={voiceMode}
                   stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
                 />
@@ -1026,13 +1022,11 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
 const AssistantMessage = memo(function AssistantMessage({
   message,
   turnId,
-  engine,
   voiceMode,
   stage,
 }: {
   message: ChatMessage;
   turnId: string;
-  engine: EngineView | null;
   /** 语音模式下只留语音与正文：思考和工具调用不上屏。 */
   voiceMode: boolean;
   /** 启动 / 准备阶段（与原生 chatStartupStage 对齐）；有工作步骤后不再显示。 */
@@ -1055,12 +1049,17 @@ const AssistantMessage = memo(function AssistantMessage({
   );
   const reasoning = stream?.reasoning || message.reasoning || "";
   const streaming = Boolean(stream);
-  /// 正文还没开始：思考仍是活尾巴；正文开始后这段思考就定型了。
-  const liveReasoning = streaming && !content;
-  const [reasoningOpen, setReasoningOpen] = useState(false);
-  /// 工具行与思考行一样默认收起；状态放在消息层，流式结束换成 ToolCalls
-  /// 时不至于把用户手动展开的内容又收回去。
-  const [toolsOpen, setToolsOpen] = useState(false);
+  /// 统一折叠轨迹状态放在消息层，流式结束换成持久化 toolCalls 时不至于
+  /// 把用户手动展开的时间轴又收回去。
+  const [traceOpen, setTraceOpen] = useState(false);
+
+  const hasRunningTool = Boolean(stream?.tools.some((tool) => tool.status === "running"));
+  const hasReasoning = reasoning.trim().length > 0;
+  const hasTools = Boolean(stream?.tools.length || message.toolCalls.length);
+  /// 正文未开始且当前没有工具正在执行时，思考仍是活尾巴；开始调用工具或
+  /// 输出正文后这段思考就定型了。
+  const liveReasoning = streaming && !content && !hasRunningTool && hasReasoning;
+  const showTrace = !voiceMode && (hasReasoning || hasTools);
 
   /// 语音回复边生成边合成：流式期间逐段出现，原生播放器按顺序连播；
   /// 结束后换成消息上持久化的同一组路径（key 相同，气泡不会重挂载）。
@@ -1096,56 +1095,30 @@ const AssistantMessage = memo(function AssistantMessage({
   /// 计时统一交给底部唯一的工作中一行。
   const showStage =
     Boolean(stage) && !content && !reasoning && !(stream?.tools.length ?? 0);
+  const hasMedia = Boolean(message.imagePaths.length || message.imagePath || message.videoPath);
+  const hasAboveWorking =
+    showTrace || hasMedia || speechChunks.length > 0 || Boolean(content) || Boolean(message.error);
 
-  const anchorModel = message.model ?? engine?.runtime.model ?? null;
   return (
     <motion.div
       initial={{ y: 6 }}
       animate={{ y: 0 }}
       transition={springs.gentle}
       className={cx(
-        "group py-4",
+        "group py-3.5",
         !streaming && "[content-visibility:auto] [contain-intrinsic-size:auto_180px]",
       )}
     >
-      <div className="mb-2 flex items-center gap-2" title={anchorModel ?? undefined}>
-        {anchorModel ? (
-          <FamilyMark id={anchorModel} size={20} className="!rounded-[6px] ring-1 ring-line/65" />
-        ) : (
-          <span className="flex h-[20px] w-[20px] items-center justify-center rounded-[6px] border border-line bg-surface shadow-[var(--shadow-control)]">
-            <AppMark size={14} />
-          </span>
-        )}
-        <span className="truncate text-[12px] font-medium text-ink2">
-          {anchorModel ? basicModel(anchorModel) : "FlashCat"}
-        </span>
-        {streaming ? (
-          <PulseDot color="var(--accent)" size={5} active className="ml-0.5" />
-        ) : null}
-      </div>
-
-      {!voiceMode && reasoning ? (
-        <ReasoningRow
-          text={reasoning}
-          live={liveReasoning}
-          duration={thinkingSeconds}
-          open={reasoningOpen}
-          onToggle={() => setReasoningOpen((value) => !value)}
-        />
-      ) : null}
-
-      {!voiceMode && stream?.tools.length ? (
-        <StreamingToolList
-          tools={stream.tools}
-          open={toolsOpen}
-          onToggle={() => setToolsOpen((value) => !value)}
-        />
-      ) : !voiceMode && message.toolCalls.length ? (
-        <ToolCalls
-          calls={message.toolCalls}
-          results={message.toolResults}
-          open={toolsOpen}
-          onToggle={() => setToolsOpen((value) => !value)}
+      {showTrace ? (
+        <AssistantTrace
+          reasoning={reasoning}
+          liveReasoning={liveReasoning}
+          thinkingSeconds={thinkingSeconds}
+          streamingTools={stream?.tools}
+          toolCalls={message.toolCalls}
+          toolResults={message.toolResults}
+          open={traceOpen}
+          onToggle={() => setTraceOpen((value) => !value)}
         />
       ) : null}
 
@@ -1172,7 +1145,7 @@ const AssistantMessage = memo(function AssistantMessage({
       ) : null}
 
       {stream ? (
-        <div className="mt-2 space-y-1">
+        <div className={cx("space-y-1", hasAboveWorking && "mt-2")}>
           {showStage ? (
             <div className="truncate text-[11.5px] leading-5 text-ink3">{stage}</div>
           ) : null}
@@ -1226,78 +1199,6 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
       active
       className="py-1 text-[11.5px]"
     />
-  );
-}
-
-function lastNonEmptyLine(text: string): string {
-  let end = text.length;
-  while (end > 0) {
-    const nl = text.lastIndexOf("\n", end - 1);
-    const slice = text.slice(nl + 1, end).trim();
-    if (slice.length > 0) return slice.slice(0, 160);
-    if (nl < 0) break;
-    end = nl;
-  }
-  return "";
-}
-
-function ReasoningRow({
-  text,
-  live,
-  duration: seconds,
-  open,
-  onToggle,
-}: {
-  text: string;
-  live: boolean;
-  duration: number | null;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  const tail = useMemo(() => {
-    if (open || !live) return "";
-    return lastNonEmptyLine(text);
-  }, [text, open, live]);
-  return (
-    <div className="mb-2.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="-mx-2 flex h-[26px] w-[calc(100%+16px)] items-center gap-1.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/70 hover:text-ink dark:hover:bg-white/[0.04]"
-      >
-        <Icon
-          name="chevronRight"
-          size={10}
-          className={cx(
-            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
-            open && "rotate-90",
-          )}
-        />
-        {live && !open ? (
-          <span className="ai-text-shimmer shrink-0 text-[12.5px] font-medium">{t("chat.thinkingNow")}</span>
-        ) : (
-          <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.reasoningProcess")}</span>
-        )}
-        {!live && seconds ? (
-          <span className="num shrink-0 rounded-[5px] bg-well/80 px-1.5 py-px font-mono text-[10.5px] text-ink3 dark:bg-white/[0.06]">
-            {seconds.toFixed(1)}s
-          </span>
-        ) : null}
-        {tail ? (
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
-        ) : (
-          <span className="flex-1" />
-        )}
-      </button>
-      <Collapsible open={open}>
-        <div className="mt-1.5 max-h-[240px] overflow-y-auto rounded-r-[10px] border-l-2 border-accent-line/65 bg-well/45 py-2 pl-3 pr-3 dark:bg-white/[0.025]">
-          <div className="select-text whitespace-pre-wrap [overflow-wrap:anywhere] text-[12.5px] leading-[1.7] text-ink2">
-            {live && text.length > 2400 ? `…${text.slice(-2400)}` : text}
-          </div>
-        </div>
-      </Collapsible>
-    </div>
   );
 }
 
@@ -1543,151 +1444,6 @@ function AudioBubble({ path, note }: { path: string; note?: string | null }) {
         }}
         onError={() => setFailed(true)}
       />
-    </div>
-  );
-}
-
-function StreamingToolList({
-  tools,
-  open,
-  onToggle,
-}: {
-  tools: StreamState["tools"];
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  const active = tools.find((tool) => tool.status === "running");
-  const latest = active ?? tools[tools.length - 1];
-  const tail = latest ? toolDisplayName(latest.name) : "";
-  return (
-    <div className="mb-2.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="-mx-2 flex h-[26px] w-[calc(100%+16px)] items-center gap-1.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/70 hover:text-ink dark:hover:bg-white/[0.04]"
-      >
-        <Icon
-          name="chevronRight"
-          size={10}
-          className={cx(
-            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
-            open && "rotate-90",
-          )}
-        />
-        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
-        {active ? (
-          <span className="ai-text-shimmer shrink-0 text-[12.5px] font-medium">{t("chat.callingTool")}</span>
-        ) : (
-          <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.toolCalls")}</span>
-        )}
-        <span className="num shrink-0 rounded-[5px] bg-well/80 px-1.5 py-px font-mono text-[10.5px] text-ink3 dark:bg-white/[0.06]">
-          {t("chat.itemCount", { count: tools.length })}
-        </span>
-        {tail ? (
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{tail}</span>
-        ) : (
-          <span className="flex-1" />
-        )}
-      </button>
-      <Collapsible open={open}>
-        <div className="mt-1.5 space-y-2 rounded-r-[10px] border-l-2 border-accent-line/65 bg-well/45 py-2 pl-3 pr-3 dark:bg-white/[0.025]">
-          {tools.map((tool) => (
-            <motion.div
-              key={tool.callId}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.18 }}
-              className="py-0.5"
-            >
-              <div className="flex items-center gap-2">
-                {tool.status === "running" ? (
-                  <Spinner size={11} />
-                ) : (
-                  <span className="inline-flex animate-pop-in">
-                    <Icon name="check" size={11} className="text-good" />
-                  </span>
-                )}
-                <span title={tool.name}>
-                  <Tag>{toolDisplayName(tool.name)}</Tag>
-                </span>
-                <span className="truncate font-mono text-[11px] text-ink3">
-                  {tool.arguments}
-                </span>
-              </div>
-              {tool.result ? (
-                <pre className="select-text mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.55] text-ink3">
-                  {tool.result.slice(0, 1200)}
-                </pre>
-              ) : null}
-            </motion.div>
-          ))}
-        </div>
-      </Collapsible>
-    </div>
-  );
-}
-
-function ToolCalls({
-  calls,
-  results = [],
-  open,
-  onToggle,
-}: {
-  calls: ChatMessage["toolCalls"];
-  results?: ChatMessage["toolResults"];
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const { t } = useTranslation();
-  if (!calls.length) return null;
-  const summary = [...new Set(calls.map((call) => toolDisplayName(call.name || "tool")))].join(
-    " · ",
-  );
-  return (
-    <div className="mb-2.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        className="-mx-2 flex h-[26px] w-[calc(100%+16px)] items-center gap-1.5 rounded-[8px] px-2 text-left transition-colors hover:bg-well/70 hover:text-ink dark:hover:bg-white/[0.04]"
-      >
-        <Icon
-          name="chevronRight"
-          size={10}
-          className={cx(
-            "shrink-0 text-ink3 transition-transform duration-200 ease-[var(--ease-spring)]",
-            open && "rotate-90",
-          )}
-        />
-        <Icon name="tool" size={11.5} className="shrink-0 text-ink3" />
-        <span className="shrink-0 text-[12.5px] font-medium text-ink2">{t("chat.toolCalls")}</span>
-        <span className="num shrink-0 rounded-[5px] bg-well/80 px-1.5 py-px font-mono text-[10.5px] text-ink3 dark:bg-white/[0.06]">
-          {t("chat.itemCount", { count: calls.length })}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink3">{summary}</span>
-      </button>
-      <Collapsible open={open}>
-        <div className="mt-1.5 space-y-2.5 rounded-r-[10px] border-l-2 border-accent-line/65 bg-well/45 py-2 pl-3 pr-3 dark:bg-white/[0.025]">
-          {calls.map((call) => (
-            <div key={call.id || call.name} className="py-0.5">
-              <div className="flex items-center gap-2">
-                <span title={call.name || "tool"}>
-                  <Tag>{toolDisplayName(call.name || "tool")}</Tag>
-                </span>
-                <span className="truncate font-mono text-[11px] text-ink3">{call.id}</span>
-              </div>
-              <pre className="select-text mt-1.5 max-h-[120px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] leading-[1.55] text-ink2">
-                {call.arguments || "{}"}
-              </pre>
-              {results.find((result) => result.callId === call.id) ? (
-                <pre className="select-text mt-1.5 max-h-[160px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-[7px] bg-well px-2.5 py-2 font-mono text-[11px] leading-[1.55] text-ink3">
-                  {results.find((result) => result.callId === call.id)?.content}
-                </pre>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      </Collapsible>
     </div>
   );
 }
@@ -2275,13 +2031,4 @@ function ParamsModal({
       </div>
     </Modal>
   );
-}
-
-function toolDisplayName(name: string): string {
-  switch (name) {
-    case "generate_speech":
-      return i18n.t("chat.toolSendSpeech");
-    default:
-      return name;
-  }
 }
