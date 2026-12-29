@@ -81,19 +81,11 @@ export function ModelThinkingPicker({
           .map((model) => {
             const key = optionKey(engine.id, model.id);
             pickMap.set(key, { engine, model });
-            const loaded =
-              engine.runtime.model === model.id ||
-              engine.runtime.loadedModels.includes(model.id);
-            const metaParts = [
-              model.quantization ?? model.family ?? null,
-              loaded ? t("models.resident") : null,
-            ].filter(Boolean) as string[];
             return {
               value: key,
               label: shortModel(model.id),
-              meta: metaParts.length ? metaParts.join(" · ") : undefined,
-              // searchable 只命中 value / label / keywords / description（meta
-              // 不参与过滤），完整模型 id、引擎名、家族与量化放进 keywords。
+              // searchable 只命中 value / label / keywords / description，
+              // 完整模型 id、引擎名、家族与量化放进 keywords。
               keywords: `${model.id} ${engine.name} ${model.family ?? ""} ${model.quantization ?? ""}`,
             };
           }),

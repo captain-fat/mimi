@@ -190,7 +190,6 @@ export default {
   // Model picker
   pickerNoWeights: "No weights on this device yet",
   pickerNoWeightsHint: "Download a weight in Settings → Models first; it will be listed here once the download completes.",
-  resident: "Resident",
 
   // Hub sheet
   sortMostDownloads: "Most downloads",

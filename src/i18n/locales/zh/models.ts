@@ -190,7 +190,6 @@ export default {
   // Model picker
   pickerNoWeights: "本机还没有权重",
   pickerNoWeightsHint: "先在「设置 → 模型」下载一个权重；下载完成后这里会直接列出来。",
-  resident: "常驻",
 
   // Hub sheet
   sortMostDownloads: "下载最多",
