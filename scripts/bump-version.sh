@@ -6,8 +6,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="${1:?usage: scripts/bump-version.sh <version>}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-    echo "error: version must look like 1.2.3, got '$VERSION'" >&2
+semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+[[ "$VERSION" =~ $semver_re ]] || {
+    echo "error: version must look like 1.2.3 or 1.2.3-dev1, got '$VERSION'" >&2
     exit 2
 }
 

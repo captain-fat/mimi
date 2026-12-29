@@ -41,6 +41,10 @@ done
 
 CUR="$(scripts/version.sh)"
 TAG="v$VERSION"
+PRERELEASE=""
+if [[ "$VERSION" == *-* ]]; then
+    PRERELEASE="--prerelease"
+fi
 DATE="$(date +%Y-%m-%d)"
 STAGE=".build/release"
 
@@ -138,7 +142,7 @@ if [ "$DRY" = 1 ]; then
     echo "check: scripts/check-version.sh"
     if [ "$BUILD" = 1 ]; then echo "build: npm run build + cargo test + tauri build (app,dmg + updater 产物，需签名私钥)"; fi
     echo "tag: $TAG"
-    echo "release: gh release create $TAG --title \"MIMI $VERSION: $SUMMARY\""
+    echo "release: gh release create $TAG${PRERELEASE:+ $PRERELEASE} --title \"MIMI $VERSION: $SUMMARY\""
     if [ "$PUSH" = 1 ]; then echo "push: origin HEAD + $TAG"; fi
     step "release 正文预览（取自 [Unreleased] 段）"
     scripts/release-notes.sh unreleased
@@ -231,12 +235,12 @@ ASSETS=("$STAGE/MIMI-$VERSION.dmg" \
     "$STAGE/update.json")
 if [ "$PUSH" = 1 ]; then
     git push origin "$TAG"
-    gh release create "$TAG" --title "MIMI $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
+    gh release create "$TAG" ${PRERELEASE:+"$PRERELEASE"} --title "MIMI $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
     git push origin HEAD
 else
     echo "tag $TAG 已在本地创建，release 未发布。准备好后："
     echo "  git push origin HEAD && git push origin $TAG"
-    echo "  gh release create $TAG --title \"MIMI $VERSION: $SUMMARY\" --notes-file $STAGE/notes.md ${ASSETS[*]}"
+    echo "  gh release create $TAG${PRERELEASE:+ $PRERELEASE} --title \"MIMI $VERSION: $SUMMARY\" --notes-file $STAGE/notes.md ${ASSETS[*]}"
 fi
 
 printf '\n发版完成：https://github.com/imi4u36d/mimi/releases/tag/%s\n' "$TAG"
