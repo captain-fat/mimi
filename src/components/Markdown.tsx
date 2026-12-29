@@ -14,6 +14,7 @@ import {
   type MutableRefObject,
   type ReactNode,
 } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -88,15 +89,23 @@ function StreamPre({ children }: { children?: ReactNode }) {
 
 function StaticPre({ children }: { children?: ReactNode }) {
   const { text, language } = extractCode(children);
+  // 流式结束（highlightReady 翻转）时本组件挂载：一次性淡入掩盖
+  // StreamPre→LibraryCodeBlock 的 DOM 重挂载；双层叠化成本太高，弃用。
   return (
-    <LibraryCodeBlock
-      code={text}
-      language={language ?? "text"}
-      className="my-2.5"
-      maxHeight={520}
-      copyLabel={i18n.t("chat.copyCode")}
-      copiedLabel={i18n.t("common.copied")}
-    />
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.18, ease: "easeOut" }}
+    >
+      <LibraryCodeBlock
+        code={text}
+        language={language ?? "text"}
+        className="my-2.5"
+        maxHeight={520}
+        copyLabel={i18n.t("chat.copyCode")}
+        copiedLabel={i18n.t("common.copied")}
+      />
+    </motion.div>
   );
 }
 

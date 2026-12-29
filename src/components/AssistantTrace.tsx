@@ -3,9 +3,10 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "motion/react";
 import type { TFunction } from "i18next";
 
-import { Collapsible, CopyButton, Icon, type IconName, Spinner, cx } from "midou-ui";
+import { Collapsible, CopyButton, Icon, type IconName, Spinner, cx, springs } from "midou-ui";
 import { shortModel } from "../lib/format";
 import type { ToolActivity, ToolCall, ToolResult } from "../lib/types";
 
@@ -368,22 +369,45 @@ function ToolDetailCard({ item }: { item: TraceToolItem }) {
         <span className="truncate font-mono text-[10.5px] text-ink3">
           {item.signature}
         </span>
-        {item.status === "running" ? (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-accent">
-            <Spinner size={10} />
-            {t("chat.toolStatusRunning")}
-          </span>
-        ) : item.status === "error" ? (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-bad">
-            <Icon name="alertCircle" size={11} />
-            {t("chat.toolFailed")}
-          </span>
-        ) : (
-          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ink3">
-            <Icon name="check" size={10.5} className="text-good" />
-            {t("chat.toolStatusDone")}
-          </span>
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          {item.status === "running" ? (
+            <motion.span
+              key="running"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.snappy}
+              className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-accent"
+            >
+              <Spinner size={10} />
+              {t("chat.toolStatusRunning")}
+            </motion.span>
+          ) : item.status === "error" ? (
+            <motion.span
+              key="error"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.snappy}
+              className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-bad"
+            >
+              <Icon name="alertCircle" size={11} />
+              {t("chat.toolFailed")}
+            </motion.span>
+          ) : (
+            <motion.span
+              key="done"
+              initial={{ opacity: 0, scale: 0.6 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.6 }}
+              transition={springs.snappy}
+              className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ink3"
+            >
+              <Icon name="check" size={10.5} className="text-good" />
+              {t("chat.toolStatusDone")}
+            </motion.span>
+          )}
+        </AnimatePresence>
       </div>
 
       {hasInput ? (
@@ -528,6 +552,15 @@ export const AssistantTrace = memo(function AssistantTrace({
 
   const runningTool = tools.find((item) => item.status === "running") ?? null;
   const hasError = tools.some((item) => item.status === "error");
+  // trace 头 leading 图标的状态键：图标身份变化时才重挂载交叉淡入；
+  // 思考中/已完成推理同为 brain，仅颜色经 transition-colors 过渡。
+  const leadKey = runningTool
+    ? "running"
+    : liveReasoning || hasReasoning
+      ? "brain"
+      : hasError
+        ? "error"
+        : "tools";
 
   const tail = useMemo(() => {
     if (open || !liveReasoning || runningTool) return "";
@@ -574,31 +607,42 @@ export const AssistantTrace = memo(function AssistantTrace({
         )}
       >
         <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center">
-          {runningTool ? (
-            <Spinner size={12.5} className="text-accent" />
-          ) : liveReasoning ? (
-            <Icon name="brain" size={13.5} className="text-accent" />
-          ) : !hasReasoning && hasError ? (
-            <Icon name="alertCircle" size={13.5} className="text-bad" />
-          ) : hasReasoning ? (
-            <Icon
-              name="brain"
-              size={13.5}
-              className={cx(
-                "transition-colors",
-                open ? "text-ink2" : "text-ink3 group-hover/trace:text-ink2",
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={leadKey}
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.7 }}
+              transition={springs.snappy}
+              className="inline-flex items-center justify-center"
+            >
+              {runningTool ? (
+                <Spinner size={12.5} className="text-accent" />
+              ) : liveReasoning ? (
+                <Icon name="brain" size={13.5} className="text-accent" />
+              ) : !hasReasoning && hasError ? (
+                <Icon name="alertCircle" size={13.5} className="text-bad" />
+              ) : hasReasoning ? (
+                <Icon
+                  name="brain"
+                  size={13.5}
+                  className={cx(
+                    "transition-colors",
+                    open ? "text-ink2" : "text-ink3 group-hover/trace:text-ink2",
+                  )}
+                />
+              ) : (
+                <Icon
+                  name={toolsOnlyLeadIcon}
+                  size={13.5}
+                  className={cx(
+                    "transition-colors",
+                    open ? "text-ink2" : "text-ink3 group-hover/trace:text-ink2",
+                  )}
+                />
               )}
-            />
-          ) : (
-            <Icon
-              name={toolsOnlyLeadIcon}
-              size={13.5}
-              className={cx(
-                "transition-colors",
-                open ? "text-ink2" : "text-ink3 group-hover/trace:text-ink2",
-              )}
-            />
-          )}
+            </motion.span>
+          </AnimatePresence>
         </span>
 
         <span className="flex min-w-0 items-center gap-1.5">
@@ -835,13 +879,24 @@ export const AssistantTrace = memo(function AssistantTrace({
                   <div key={item.id} className="flex gap-2">
                     <div className="relative flex w-[16px] shrink-0 flex-col items-center">
                       <span className="flex h-[22px] w-[16px] shrink-0 items-center justify-center">
-                        {item.status === "running" ? (
-                          <Spinner size={11.5} className="text-accent" />
-                        ) : item.status === "error" ? (
-                          <Icon name="alertCircle" size={12.5} className="text-bad" />
-                        ) : (
-                          <Icon name={item.icon} size={12.5} className="text-ink3" />
-                        )}
+                        <AnimatePresence mode="wait" initial={false}>
+                          <motion.span
+                            key={item.status}
+                            initial={{ opacity: 0, scale: 0.7 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.7 }}
+                            transition={springs.snappy}
+                            className="inline-flex items-center justify-center"
+                          >
+                            {item.status === "running" ? (
+                              <Spinner size={11.5} className="text-accent" />
+                            ) : item.status === "error" ? (
+                              <Icon name="alertCircle" size={12.5} className="text-bad" />
+                            ) : (
+                              <Icon name={item.icon} size={12.5} className="text-ink3" />
+                            )}
+                          </motion.span>
+                        </AnimatePresence>
                       </span>
                       {!isLast ? (
                         <span
@@ -882,13 +937,31 @@ export const AssistantTrace = memo(function AssistantTrace({
                         ) : (
                           <span className="flex-1" />
                         )}
-                        {item.status === "done" ? (
-                          <Icon name="check" size={11} className="shrink-0 text-good/80" />
-                        ) : item.status === "error" ? (
-                          <span className="shrink-0 text-[10.5px] font-medium text-bad">
-                            {t("chat.toolFailed")}
-                          </span>
-                        ) : null}
+                        <AnimatePresence mode="wait" initial={false}>
+                          {item.status === "done" ? (
+                            <motion.span
+                              key="done"
+                              initial={{ opacity: 0, scale: 0.5 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.5 }}
+                              transition={springs.snappy}
+                              className="inline-flex shrink-0 items-center"
+                            >
+                              <Icon name="check" size={11} className="text-good/80" />
+                            </motion.span>
+                          ) : item.status === "error" ? (
+                            <motion.span
+                              key="error"
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              exit={{ opacity: 0 }}
+                              transition={springs.snappy}
+                              className="shrink-0 text-[10.5px] font-medium text-bad"
+                            >
+                              {t("chat.toolFailed")}
+                            </motion.span>
+                          ) : null}
+                        </AnimatePresence>
                         <Icon
                           name="chevronRight"
                           size={10}
