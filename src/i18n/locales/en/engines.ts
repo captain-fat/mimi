@@ -85,6 +85,8 @@ export default {
   pleMemoryDetail: "e.g. 2G; blank follows the toggle",
   maxMemoryTitle: "Max memory",
   maxMemoryDetail: "e.g. 24G",
+  maxConcurrentRequestsTitle: "Max concurrency",
+  maxConcurrentRequestsDetail: "Requests run at once, 1–64; default 16",
   idleReleaseOffTitle: "Resident weights",
   idleReleaseOffDetail: "Don't release weights when idle",
   maxContextTitle: "Max context",
