@@ -226,8 +226,10 @@ export function TrayActionButton({
       ) : (
         <motion.span
           key={icon}
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
+          // 面板失焦自动隐藏：异步完成（启停/复制）可能在隐藏窗口挂载图标，
+          // 去 opacity 仅留 scale（冻结时仅缩小、仍可见）。
+          initial={{ scale: 0.8 }}
+          animate={{ scale: 1 }}
           transition={springs.snappy}
           className="flex shrink-0 items-center justify-center"
         >

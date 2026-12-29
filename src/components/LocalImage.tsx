@@ -76,6 +76,7 @@ export function LocalImage({
   const [failed, setFailed] = useState(false);
   // 解码完成才显形：配合 onLoad 的 0→1 淡入，兑现「逐张浮现」；换路径即重置。
   const [loaded, setLoaded] = useState(false);
+  const [instantLoad, setInstantLoad] = useState(false);
   const cached = fallback?.path === path ? fallback.url : null;
   // 原生 loading="lazy" 的触发阈值跟网速挂钩，本地盘上 WebKit 几乎立刻全量开读，
   // 画廊几十张图一次性解码就是「突然出现」的卡顿。用 IntersectionObserver 把
@@ -188,8 +189,11 @@ export function LocalImage({
       draggable={false}
       initial={{ opacity: 0 }}
       animate={{ opacity: loaded ? 1 : 0 }}
-      transition={{ duration: 0.3, ease: easings.smooth }}
+      // onLoad 可能在隐藏窗口完成（WKWebView 冻结透明度动画于首帧），
+      // document.hidden 时零时长直接显形。
+      transition={instantLoad ? { duration: 0 } : { duration: 0.3, ease: easings.smooth }}
       onLoad={() => {
+        setInstantLoad(document.hidden);
         setLoaded(true);
         const slot = slotRef.current;
         if (!slot || slot.cancelled || !slot.inflight) return;

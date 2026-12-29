@@ -119,9 +119,8 @@ export function ChatHistorySidebar({
           query ? (
             <motion.div
               key="no-match"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.gentle}
               className="px-2 py-8 text-center"
             >
@@ -137,9 +136,8 @@ export function ChatHistorySidebar({
           ) : (
             <motion.div
               key="empty"
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.gentle}
             >
               <Empty
@@ -153,9 +151,8 @@ export function ChatHistorySidebar({
         ) : (
           <motion.div
             key="list"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
             transition={springs.gentle}
           >
             <AnimatePresence mode="popLayout" initial={false}>

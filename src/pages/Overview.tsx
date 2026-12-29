@@ -1428,9 +1428,8 @@ function RingLabel({ lit, text }: { lit: boolean; text: string }) {
       <motion.span
         key={lit ? "lit" : "muted"}
         className={cx("num", lit ? "text-ink" : "text-ink3")}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        initial={{ y: 3 }}
+        animate={{ y: 0 }}
         transition={{ duration: 0.16 }}
       >
         {text}
@@ -1773,9 +1772,8 @@ function ActiveRequestRow({
             <motion.span
               key={row.phase}
               className="inline-block"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ y: 3 }}
+              animate={{ y: 0 }}
               transition={{ duration: 0.14 }}
             >
               {t(meta.labelKey)}

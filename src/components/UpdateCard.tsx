@@ -103,8 +103,10 @@ export function UpdateCard() {
         {expanded && version ? (
           <motion.div
             key="update-detail"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
+            // version 可由后台静默检查到达（窗口可能隐藏）：height:0 入场冻结
+            // 在首帧会整卡塌成不可见，改位移入场；收起（用户点击）保留高度退场。
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: easings.smooth }}
             className="overflow-hidden"

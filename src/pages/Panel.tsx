@@ -500,9 +500,11 @@ export function PanelPage() {
         {!snapshot ? (
           <motion.div
             key="panel-loading"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            // 面板窗口启动即不可见（visible: false）：snapshot 到达时 panel-body
+            // 在隐藏窗口里挂载入场，WKWebView 会把透明度动画冻结在首帧
+            //（harness 实证），改位移入场。
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.18, ease: easings.out }}
             className="surface-card flex flex-1 flex-col items-center justify-center gap-2 rounded-card px-4 text-[12px] text-ink3"
           >
@@ -518,9 +520,8 @@ export function PanelPage() {
         ) : (
           <motion.div
             key="panel-body"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
             transition={{ duration: 0.22, ease: easings.out }}
             className="flex min-h-0 flex-1 flex-col"
           >
