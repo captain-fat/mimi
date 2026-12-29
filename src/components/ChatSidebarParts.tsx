@@ -1115,7 +1115,14 @@ export function ChatSessionGroup({
   const showCollapsedSignal = !isOpen && collapsedStatus !== "idle";
 
   return (
-    <div className={cx("flex flex-col", className)}>
+    <motion.div
+      layout="position"
+      initial={reduced ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+      transition={reduced ? { duration: 0 } : springs.gentle}
+      className={cx("flex flex-col", className)}
+    >
       {variant === "workspace" ? (
         <div
           className="group/ws flex h-[30px] items-center gap-1 rounded-[8px] px-1.5 transition-colors duration-150 hover:bg-[color-mix(in_oklab,var(--ink)_4.5%,transparent)]"
@@ -1205,9 +1212,20 @@ export function ChatSessionGroup({
           )}
         >
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          {showCollapsedSignal ? (
-            <StatusGlyph status={collapsedStatus} reduced={reduced} compact />
-          ) : null}
+          <AnimatePresence mode="wait" initial={false}>
+            {showCollapsedSignal ? (
+              <motion.span
+                key={collapsedStatus}
+                initial={reduced ? false : { scale: 0.7, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={reduced ? undefined : { scale: 0.7, opacity: 0 }}
+                transition={reduced ? { duration: 0 } : springs.snappy}
+                className="inline-flex shrink-0 items-center justify-center"
+              >
+                <StatusGlyph status={collapsedStatus} reduced={reduced} compact />
+              </motion.span>
+            ) : null}
+          </AnimatePresence>
           {collapsible ? (
             <motion.span
               animate={{ rotate: isOpen ? 90 : 0 }}
@@ -1233,7 +1251,7 @@ export function ChatSessionGroup({
           {children}
         </div>
       </Collapsible>
-    </div>
+    </motion.div>
   );
 }
 
@@ -1300,6 +1318,9 @@ export function ChatSessionItem({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef(false);
   const cancelRenameRef = useRef(false);
+  /// 原地重命名退出标记：交叉过渡期间 input 仍短暂挂载，用于忽略
+  /// 程序化焦点归还与残留按键触发的重复提交。
+  const exitingRef = useRef(false);
 
   const [localEditing, setLocalEditing] = useState(false);
   const [localMenuOpen, setLocalMenuOpen] = useState(false);
@@ -1402,6 +1423,7 @@ export function ChatSessionItem({
   useLayoutEffect(() => {
     if (!isEditing) return;
     cancelRenameRef.current = false;
+    exitingRef.current = false;
     setDraft(title);
     const input = inputRef.current;
     if (input) {
@@ -1423,6 +1445,10 @@ export function ChatSessionItem({
       setEditing(false);
       return;
     }
+    // 退出动画期间 input 仍挂载：忽略程序化焦点归还或残留 Enter
+    // 触发的重复提交
+    if (exitingRef.current) return;
+    exitingRef.current = true;
     const trimmed = draft.trim();
     setEditing(false);
     if (trimmed && trimmed !== title) {
@@ -1433,6 +1459,7 @@ export function ChatSessionItem({
 
   const handleInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (exitingRef.current) return;
     if (event.key === "Enter") {
       event.preventDefault();
       commitRename();
@@ -1440,6 +1467,7 @@ export function ChatSessionItem({
       event.preventDefault();
       event.stopPropagation();
       cancelRenameRef.current = true;
+      exitingRef.current = true;
       setDraft(title);
       setEditing(false);
       window.requestAnimationFrame(() => rowBtnRef.current?.focus());
@@ -1561,8 +1589,29 @@ export function ChatSessionItem({
                 {onDelete ? (
                   <MenuItem
                     role="menuitem"
-                    icon={confirmingDelete ? "alertCircle" : "trash"}
-                    label={confirmingDelete ? mergedLabels.confirmDelete : mergedLabels.delete}
+                    label={
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.span
+                          key={confirmingDelete ? "confirm" : "delete"}
+                          initial={reduced ? false : { opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={reduced ? undefined : { opacity: 0, scale: 0.95 }}
+                          transition={reduced ? { duration: 0 } : springs.snappy}
+                          className="flex min-w-0 items-center gap-2"
+                        >
+                          <Icon
+                            name={confirmingDelete ? "alertCircle" : "trash"}
+                            size={13.5}
+                            className="shrink-0 text-bad"
+                          />
+                          <span className="min-w-0 flex-1 truncate">
+                            {confirmingDelete
+                              ? mergedLabels.confirmDelete
+                              : mergedLabels.delete}
+                          </span>
+                        </motion.span>
+                      </AnimatePresence>
+                    }
                     danger
                     className={
                       confirmingDelete
@@ -1587,7 +1636,16 @@ export function ChatSessionItem({
       : null;
 
   return (
-    <div
+    <motion.div
+      layout
+      initial={reduced ? false : { opacity: 0, y: 4, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={
+        reduced
+          ? undefined
+          : { opacity: 0, scale: 0.96, transition: { duration: 0.16 } }
+      }
+      transition={reduced ? { duration: 0 } : springs.snappy}
       onContextMenu={handleContextMenu}
       className={cx(
         "group/item relative flex h-[32px] items-center rounded-[8px] px-2 transition-[background-color,box-shadow,color] duration-150",
@@ -1609,63 +1667,79 @@ export function ChatSessionItem({
         />
       ) : null}
 
-      {/* 左槽（固定 14px 对齐轨）+ 中槽（标题 / 原地重命名） */}
-      {isEditing ? (
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="flex h-[14px] w-[14px] shrink-0 items-center justify-center">
-            <StatusGlyph status={status} pinned={pinned} reduced={reduced} />
-          </span>
-          <input
-            ref={inputRef}
-            type="text"
-            value={draft}
-            aria-label={typeof mergedLabels.rename === "string" ? mergedLabels.rename : "重命名"}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={handleInputKeyDown}
-            onBlur={commitRename}
-            className="h-[24px] min-w-0 flex-1 rounded-[5px] border border-accent-line bg-canvas px-1.5 text-[12.5px] text-ink outline-none"
-          />
-        </div>
-      ) : (
-        <button
-          ref={rowBtnRef}
-          type="button"
-          data-chat-session-item=""
-          aria-current={active ? "page" : undefined}
-          onClick={onSelect}
-          onDoubleClick={onRename ? startRename : undefined}
-          onKeyDown={handleRowKeyDown}
-          onMouseEnter={handleTitleMouseEnter}
-          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-ring/65"
-        >
-          <span className="flex h-[14px] w-[14px] shrink-0 items-center justify-center">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.span
-                key={`${status}-${pinned ? "p" : "n"}`}
-                initial={reduced ? false : { scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={reduced ? undefined : { scale: 0.7, opacity: 0 }}
-                transition={reduced ? { duration: 0 } : springs.snappy}
-                className="inline-flex items-center justify-center"
-              >
+      {/* 左槽（固定 14px 对齐轨）+ 中槽（标题 / 原地重命名）：切换时原位交叉过渡，行高不变 */}
+      <div className="relative h-full min-w-0 flex-1">
+        <AnimatePresence initial={false}>
+          {isEditing ? (
+            <motion.div
+              key="rename"
+              initial={reduced ? false : { opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+              transition={reduced ? { duration: 0 } : springs.snappy}
+              className="absolute inset-0 flex items-center gap-1.5"
+            >
+              <span className="flex h-[14px] w-[14px] shrink-0 items-center justify-center">
                 <StatusGlyph status={status} pinned={pinned} reduced={reduced} />
-              </motion.span>
-            </AnimatePresence>
-          </span>
-          <span
-            ref={titleSpanRef}
-            title={isTruncated ? title : undefined}
-            className={cx(
-              "min-w-0 flex-1 truncate text-[12.5px] leading-none",
-              active || status === "unread" || status === "needsApproval"
-                ? "font-medium text-ink"
-                : "font-normal",
-            )}
-          >
-            {title}
-          </span>
-        </button>
-      )}
+              </span>
+              <input
+                ref={inputRef}
+                type="text"
+                value={draft}
+                aria-label={typeof mergedLabels.rename === "string" ? mergedLabels.rename : "重命名"}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={handleInputKeyDown}
+                onBlur={commitRename}
+                className="h-[24px] min-w-0 flex-1 rounded-[5px] border border-accent-line bg-canvas px-1.5 text-[12.5px] text-ink outline-none"
+              />
+            </motion.div>
+          ) : (
+            <motion.button
+              key="view"
+              ref={rowBtnRef}
+              type="button"
+              data-chat-session-item=""
+              aria-current={active ? "page" : undefined}
+              onClick={onSelect}
+              onDoubleClick={onRename ? startRename : undefined}
+              onKeyDown={handleRowKeyDown}
+              onMouseEnter={handleTitleMouseEnter}
+              initial={reduced ? false : { opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+              transition={reduced ? { duration: 0 } : springs.snappy}
+              className="absolute inset-0 flex min-w-0 cursor-pointer items-center gap-1.5 rounded-[6px] text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-ring/65"
+            >
+              <span className="flex h-[14px] w-[14px] shrink-0 items-center justify-center">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={`${status}-${pinned ? "p" : "n"}`}
+                    initial={reduced ? false : { scale: 0.7, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={reduced ? undefined : { scale: 0.7, opacity: 0 }}
+                    transition={reduced ? { duration: 0 } : springs.snappy}
+                    className="inline-flex items-center justify-center"
+                  >
+                    <StatusGlyph status={status} pinned={pinned} reduced={reduced} />
+                  </motion.span>
+                </AnimatePresence>
+              </span>
+              <span
+                ref={titleSpanRef}
+                title={isTruncated ? title : undefined}
+                className={cx(
+                  "min-w-0 flex-1 truncate text-[12.5px] leading-none",
+                  active || status === "unread" || status === "needsApproval"
+                    ? "font-medium text-ink"
+                    : "font-normal",
+                )}
+              >
+                {title}
+              </span>
+            </motion.button>
+          )}
+        </AnimatePresence>
+      </div>
 
       {/* 右槽：静默元信息 ↔ Hover 快捷操作原位切换（零位移） */}
       {!isEditing ? (
@@ -1718,7 +1792,7 @@ export function ChatSessionItem({
       ) : null}
 
       {menuPortal}
-    </div>
+    </motion.div>
   );
 }
 
