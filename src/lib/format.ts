@@ -272,7 +272,17 @@ export function stateLabel(state: string): string {
 /// persisted before the parser learned a dialect. The backend strips them from
 /// new messages after the round, but until then (or for old history) the raw
 /// `<tool_call>…</tool_call>` would otherwise sit in the transcript.
+/// Fast-path probe covering the leading 4-char signatures of every tool markup
+/// dialect (and partial tails >= 4 chars), so ordinary streaming prose skips
+/// all regex replacement passes in O(1) per incremental delta.
+const TOOL_MARKUP_HINT = /<too|```t|\[TOO|<\|py|<\|me|\[uto/i;
+
+export function hasToolMarkupHint(text: string): boolean {
+  return text.length > 0 && TOOL_MARKUP_HINT.test(text);
+}
+
 export function maskToolMarkup(text: string): string {
+  if (!text || !TOOL_MARKUP_HINT.test(text)) return text;
   let out = text;
   // Complete Hermes/Qwen blocks.
   out = out.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, "");

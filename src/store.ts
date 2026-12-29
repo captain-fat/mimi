@@ -7,7 +7,7 @@ import { copyText, toast } from "midou-ui";
 
 import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
 import { IMAGE_SLOT_SUFFIX, isImageModel } from "./lib/capabilities";
-import { shortModel } from "./lib/format";
+import { hasToolMarkupHint, shortModel } from "./lib/format";
 import i18n from "./i18n";
 import { emaStep, type StabilizedRate } from "./lib/overviewMetrics";
 import { ensureStarPrompt, noteMessageSent, shouldShowStarPrompt } from "./lib/starPrompt";
@@ -45,6 +45,9 @@ export interface StreamState {
   kind: "chat" | "video";
   startedAt: number;
   firstTokenAt: number | null;
+  /// Incremental flag maintained on delta arrival so streaming messages without
+  /// tool wire markup skip full-text regex masking on every frame.
+  hasToolHint: boolean;
 }
 
 interface Payloads {
@@ -245,6 +248,10 @@ function flushPendingDeltas() {
   for (const [turnId, delta] of entries) {
     const current = (nextStreaming ?? streaming)[turnId];
     if (!current) continue;
+    const hasToolHint =
+      current.hasToolHint ||
+      (delta.content.length > 0 &&
+        hasToolMarkupHint(current.content.slice(-24) + delta.content));
     nextStreaming ??= { ...streaming };
     nextStreaming[turnId] = {
       ...current,
@@ -252,6 +259,7 @@ function flushPendingDeltas() {
       reasoning: delta.reasoning ? current.reasoning + delta.reasoning : current.reasoning,
       toolCalls: delta.toolCalls.length ? delta.toolCalls : current.toolCalls,
       firstTokenAt: current.firstTokenAt ?? delta.firstTokenAt,
+      hasToolHint,
     };
   }
   if (nextStreaming) {
@@ -766,6 +774,7 @@ export const useApp = create<AppStore>((set, get) => ({
               kind: payload.kind ?? "chat",
               startedAt: Date.now(),
               firstTokenAt: null,
+              hasToolHint: false,
             },
           },
         });
@@ -1344,6 +1353,7 @@ export const useApp = create<AppStore>((set, get) => ({
               kind: "chat",
               startedAt: Date.now(),
               firstTokenAt: null,
+              hasToolHint: false,
             },
           },
         });
@@ -1430,6 +1440,7 @@ export const useApp = create<AppStore>((set, get) => ({
               kind: "video",
               startedAt: Date.now(),
               firstTokenAt: null,
+              hasToolHint: false,
             },
           },
         });

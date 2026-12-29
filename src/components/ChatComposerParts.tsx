@@ -8,7 +8,6 @@
 import { useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  GlowFrame,
   Icon,
   type IconName,
   Spinner,
@@ -465,47 +464,66 @@ export function Composer({
       }}
       className={cx("w-full", className)}
     >
-      <GlowFrame active={glowActive} radius={20} innerClassName="flex flex-col">
-        <AnimatePresence initial={false}>
-          {attachments ? (
-            <motion.div
-              key="attachments"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2, ease: easings.smooth }}
-              className="overflow-hidden"
-            >
-              <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-3 py-2">
-                {attachments}
-              </div>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+      <div className="relative rounded-[20px] p-[1.5px]">
+        {/* 轻量流式呼吸边框：静态渐变 + 纯 opacity 合成器动画，替代旋转
+            conic-gradient 大图层，避免流式期间与本地推理争抢 GPU。 */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[20px] bg-line-strong/75"
+        />
+        <span
+          aria-hidden="true"
+          className={cx(
+            "pointer-events-none absolute inset-0 rounded-[20px] transition-opacity duration-300",
+            glowActive ? "mimi-streaming-border" : "opacity-0",
+          )}
+          style={{
+            background:
+              "linear-gradient(135deg, var(--accent-line), var(--accent-fill), var(--accent-line))",
+          }}
+        />
+        <div className="relative z-10 flex flex-col rounded-[18.5px] bg-surface">
+          <AnimatePresence initial={false}>
+            {attachments ? (
+              <motion.div
+                key="attachments"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.2, ease: easings.smooth }}
+                className="overflow-hidden"
+              >
+                <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-3 py-2">
+                  {attachments}
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
 
-        <div className="px-3.5 pb-1.5 pt-3">{children}</div>
+          <div className="px-3.5 pb-1.5 pt-3">{children}</div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2.5 pb-2.5 pt-1">
-          <div className="flex min-w-0 flex-wrap items-center gap-1">{left}</div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">{right}</div>
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2.5 pb-2.5 pt-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">{left}</div>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">{right}</div>
+          </div>
+
+          <AnimatePresence>
+            {dragging ? (
+              <motion.div
+                key="drop"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.14 }}
+                className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-[18.5px] border-2 border-dashed border-accent-line bg-[color-mix(in_oklab,var(--surface)_90%,var(--accent-soft))] text-[13px] font-semibold text-accent"
+              >
+                <Icon name="download" size={18} />
+                <span>{dropLabel}</span>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </div>
-
-        <AnimatePresence>
-          {dragging ? (
-            <motion.div
-              key="drop"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center gap-2 rounded-[18.5px] border-2 border-dashed border-accent-line bg-[color-mix(in_oklab,var(--surface)_90%,var(--accent-soft))] text-[13px] font-semibold text-accent"
-            >
-              <Icon name="download" size={18} />
-              <span>{dropLabel}</span>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
-      </GlowFrame>
+      </div>
     </div>
   );
 }
