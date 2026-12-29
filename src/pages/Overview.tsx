@@ -2,7 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import { FamilyMark } from "../components/FamilyMark";
@@ -569,24 +569,37 @@ export function OverviewPage() {
       ? Math.min(1, systemMemory.usedBytes / totalMem)
       : 0;
 
-  if (onboardingVisible) {
-    return (
-      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]">
-        <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] items-center justify-center px-5 pb-4 pt-4">
-          <OnboardingCard
-            engine={engine}
-            phase={onboardAllDone ? "ready" : "steps"}
-            onFinish={() => setOnboardingClosed(true)}
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
     // 舞台底色：画布令牌 + 顶部一抹强调色环境光（color-mix 派生自库令牌），
-    // 夜间光晕略强。
-    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]">
+    // 夜间光晕略强。引导卡与仪表板是两棵完全不同的树，落盘状态切换时
+    // 用 AnimatePresence 交叉过渡，不再整页硬切。
+    <AnimatePresence mode="wait" initial={false}>
+      {onboardingVisible ? (
+        <motion.div
+          key="onboarding"
+          className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]"
+          initial={{ opacity: 0, scale: 0.985 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.985, transition: { duration: 0.2 } }}
+          transition={springs.gentle}
+        >
+          <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] items-center justify-center px-5 pb-4 pt-4">
+            <OnboardingCard
+              engine={engine}
+              phase={onboardAllDone ? "ready" : "steps"}
+              onFinish={() => setOnboardingClosed(true)}
+            />
+          </div>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="dashboard"
+          className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+        >
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] flex-col gap-3 px-5 pb-4 pt-4">
         {/* 1. 顶部动态 Hero 舞台 */}
         {/* overflow-visible! 让模型下拉弹层能伸出 hero 卡；库的 spotlight 层是
@@ -633,30 +646,48 @@ export function OverviewPage() {
                       : "0 0 0 1px var(--line)",
                 }}
               >
-                {model ? (
-                  <FamilyMark id={model} hint={selectedRow?.family} size={38} bare />
-                ) : engine ? (
-                  <EngineMark
-                    engine={engine.id}
-                    accent={engine.accent}
-                    size={38}
-                    className="rounded-[10px]"
-                  />
-                ) : (
-                  <Icon name="chip" size={22} className="text-ink3" />
-                )}
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={model ? `family:${model}` : engine ? `engine:${engine.id}` : "chip"}
+                    className="flex items-center justify-center"
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    {model ? (
+                      <FamilyMark id={model} hint={selectedRow?.family} size={38} bare />
+                    ) : engine ? (
+                      <EngineMark
+                        engine={engine.id}
+                        accent={engine.accent}
+                        size={38}
+                        className="rounded-[10px]"
+                      />
+                    ) : (
+                      <Icon name="chip" size={22} className="text-ink3" />
+                    )}
+                  </motion.span>
+                </AnimatePresence>
               </div>
 
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1
-                    className={cx(
-                      "truncate text-[19px] leading-tight font-semibold tracking-[-0.025em] sm:text-[21px]",
-                      model ? "text-ink" : "text-ink3",
-                    )}
-                  >
-                    {model ? displayModel(model) : engine ? t("overview.noModelSelected") : t("overview.noEngineInstalled")}
-                  </h1>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.h1
+                      key={model ? `model:${model}` : engine ? "no-model" : "no-engine"}
+                      className={cx(
+                        "truncate text-[19px] leading-tight font-semibold tracking-[-0.025em] sm:text-[21px]",
+                        model ? "text-ink" : "text-ink3",
+                      )}
+                      initial={{ opacity: 0, y: 3 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -3 }}
+                      transition={{ duration: 0.15 }}
+                    >
+                      {model ? displayModel(model) : engine ? t("overview.noModelSelected") : t("overview.noEngineInstalled")}
+                    </motion.h1>
+                  </AnimatePresence>
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink3">
@@ -687,60 +718,96 @@ export function OverviewPage() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {running ? (
-                <Magnetic>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon="chat"
-                    onClick={() => setPage("chat")}
+              <AnimatePresence mode="wait" initial={false}>
+                {running ? (
+                  <motion.div
+                    key="go-chat"
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    transition={{ duration: 0.16 }}
                   >
-                    {t("overview.goChat")}
-                  </Button>
-                </Magnetic>
-              ) : (
-                <Magnetic>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon="play"
-                    loading={powerBusy}
-                    onClick={() => void handleStart()}
-                  >
-                    {engine ? t("overview.startEngine") : t("overview.configureEngine")}
-                  </Button>
-                </Magnetic>
-              )}
-              {engine ? (
-                selectGroups.length > 0 ? (
-                  <Select
-                    value={selectedModelKey}
-                    groups={selectGroups}
-                    onChange={handlePickModel}
-                    icon="models"
-                    size="sm"
-                    align="right"
-                    menuWidth={280}
-                    searchable
-                    searchPlaceholder={t("models.pickerSearch")}
-                    emptyText={t("models.pickerNoMatch")}
-                    className="w-[200px]"
-                    placeholder={
-                      model ? displayModel(model) : t("overview.switchModel")
-                    }
-                  />
+                    <Magnetic>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon="chat"
+                        onClick={() => setPage("chat")}
+                      >
+                        {t("overview.goChat")}
+                      </Button>
+                    </Magnetic>
+                  </motion.div>
                 ) : (
-                  // 所有引擎都还没有可对话模型：下拉无处可列，退化为直达
-                  // 「设置 → 模型」的引导按钮。
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon="models"
-                    onClick={() => openSettingsSection("models")}
+                  <motion.div
+                    key="start-engine"
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.96 }}
+                    transition={{ duration: 0.16 }}
                   >
-                    {t("overview.noChatModels")}
-                  </Button>
-                )
+                    <Magnetic>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        icon="play"
+                        loading={powerBusy}
+                        onClick={() => void handleStart()}
+                      >
+                        {engine ? t("overview.startEngine") : t("overview.configureEngine")}
+                      </Button>
+                    </Magnetic>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              {engine ? (
+                <AnimatePresence mode="wait" initial={false}>
+                  {selectGroups.length > 0 ? (
+                    <motion.div
+                      key="model-select"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.16 }}
+                    >
+                      <Select
+                        value={selectedModelKey}
+                        groups={selectGroups}
+                        onChange={handlePickModel}
+                        icon="models"
+                        size="sm"
+                        align="right"
+                        menuWidth={280}
+                        searchable
+                        searchPlaceholder={t("models.pickerSearch")}
+                        emptyText={t("models.pickerNoMatch")}
+                        className="w-[200px]"
+                        placeholder={
+                          model ? displayModel(model) : t("overview.switchModel")
+                        }
+                      />
+                    </motion.div>
+                  ) : (
+                    // 所有引擎都还没有可对话模型：下拉无处可列，退化为直达
+                    // 「设置 → 模型」的引导按钮。
+                    <motion.div
+                      key="no-chat-models"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.16 }}
+                    >
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon="models"
+                        onClick={() => openSettingsSection("models")}
+                      >
+                        {t("overview.noChatModels")}
+                      </Button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               ) : null}
             </div>
           </div>
@@ -766,7 +833,7 @@ export function OverviewPage() {
                   <Icon name="bolt" size={13} />
                 </span>
                 <span className="text-[12.5px] font-medium text-ink2">{t("overview.prefillRate")}</span>
-                {prefill.isLive ? <LiveBadge color="var(--accent)" /> : null}
+                <LiveBadge color="var(--accent)" visible={prefill.isLive} />
               </div>
             </div>
 
@@ -782,14 +849,24 @@ export function OverviewPage() {
               {animatedPrefill ? (
                 <span className="shrink-0 text-[12.5px] font-medium text-ink3">tok/s</span>
               ) : null}
-              {prefill.pendingTokens > 0 ? (
-                // Pending tokens belong beside the value, not in the header:
-                // squeezing the header forced the title and this chip to wrap,
-                // and their width changed every poll, so the card flickered.
-                <span className="num ml-auto min-w-0 truncate text-[10.5px] font-medium text-ink3">
-                  {t("overview.pendingTokens", { count: tokens(prefill.pendingTokens) })}
-                </span>
-              ) : null}
+              <AnimatePresence initial={false}>
+                {prefill.pendingTokens > 0 ? (
+                  // Pending tokens belong beside the value, not in the header:
+                  // squeezing the header forced the title and this chip to wrap,
+                  // and their width changed every poll, so the card flickered.
+                  // 只有 chip 的出入场做淡入淡出；每拍变化的计数本体不重触发。
+                  <motion.span
+                    key="pending"
+                    className="num ml-auto min-w-0 truncate text-[10.5px] font-medium text-ink3"
+                    initial={{ opacity: 0, x: 6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 6 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    {t("overview.pendingTokens", { count: tokens(prefill.pendingTokens) })}
+                  </motion.span>
+                ) : null}
+              </AnimatePresence>
             </div>
           </SpotlightCard>
 
@@ -810,7 +887,7 @@ export function OverviewPage() {
                   <Icon name="pulse" size={13} />
                 </span>
                 <span className="text-[12.5px] font-medium text-ink2">{t("overview.decodeRate")}</span>
-                {decode.isLive ? <LiveBadge color="var(--accent)" /> : null}
+                <LiveBadge color="var(--accent)" visible={decode.isLive} />
               </div>
             </div>
 
@@ -850,32 +927,53 @@ export function OverviewPage() {
 
             <div className="mt-2 flex items-center justify-between gap-2.5">
               <div className="min-w-0">
-                <div
-                  className={cx(
-                    "num text-[26px] leading-none font-semibold tracking-[-0.035em]",
-                    ceiling || contextDisplay > 0 ? "text-ink" : "text-ink3",
-                  )}
-                >
-                  {ceiling
-                    ? `${Math.round(animatedCtxPct ?? ctxShare * 100)}%`
-                    : contextDisplay > 0
-                      ? tokens(contextDisplay)
-                      : "—"}
-                </div>
-                <div className="num mt-1 truncate text-[11px] font-medium text-ink3">
-                  {ceiling
-                    ? `${tokens(contextDisplay)} / ${tokensShort(ceiling)}`
-                    : contextDisplay > 0
-                      ? "tokens"
-                      : t("overview.unoccupied")}
-                </div>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={ceiling ? "pct" : contextDisplay > 0 ? "tokens" : "empty"}
+                    className={cx(
+                      "num text-[26px] leading-none font-semibold tracking-[-0.035em]",
+                      ceiling || contextDisplay > 0 ? "text-ink" : "text-ink3",
+                    )}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {ceiling
+                      ? `${Math.round(animatedCtxPct ?? ctxShare * 100)}%`
+                      : contextDisplay > 0
+                        ? tokens(contextDisplay)
+                        : "—"}
+                  </motion.div>
+                </AnimatePresence>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={ceiling ? "ceiling" : contextDisplay > 0 ? "tokens" : "empty"}
+                    className="num mt-1 truncate text-[11px] font-medium text-ink3"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {ceiling
+                      ? `${tokens(contextDisplay)} / ${tokensShort(ceiling)}`
+                      : contextDisplay > 0
+                        ? "tokens"
+                        : t("overview.unoccupied")}
+                  </motion.div>
+                </AnimatePresence>
               </div>
               <MiniRing
                 value={ceiling ? ctxShare * 100 : 0}
                 size={46}
                 thickness={4}
                 tone="auto"
-                label={ceiling ? `${Math.round(ctxShare * 100)}%` : "—"}
+                label={
+                  <RingLabel
+                    lit={Boolean(ceiling)}
+                    text={ceiling ? `${Math.round(ctxShare * 100)}%` : "—"}
+                  />
+                }
                 muted={!ceiling}
               />
             </div>
@@ -906,7 +1004,7 @@ export function OverviewPage() {
                 <div className="flex items-baseline gap-1">
                   <span
                     className={cx(
-                      "num text-[26px] leading-none font-semibold tracking-[-0.035em]",
+                      "num text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
                       systemMemory ? "text-ink" : "text-ink3",
                     )}
                   >
@@ -918,13 +1016,28 @@ export function OverviewPage() {
                     </span>
                   ) : null}
                 </div>
-                <div className="num mt-1 truncate text-[11px] font-medium text-ink3">
-                  {running && memoryBytes
-                    ? t("overview.engineMemoryUsage", { value: memory(memoryBytes) })
-                    : totalMem > 0 && systemMemory
-                      ? `${Math.round(memoryFraction * 100)}%`
-                      : t("overview.unoccupied")}
-                </div>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={
+                      running && memoryBytes
+                        ? "engine"
+                        : totalMem > 0 && systemMemory
+                          ? "pct"
+                          : "empty"
+                    }
+                    className="num mt-1 truncate text-[11px] font-medium text-ink3"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {running && memoryBytes
+                      ? t("overview.engineMemoryUsage", { value: memory(memoryBytes) })
+                      : totalMem > 0 && systemMemory
+                        ? `${Math.round(memoryFraction * 100)}%`
+                        : t("overview.unoccupied")}
+                  </motion.div>
+                </AnimatePresence>
               </div>
               <MiniRing
                 value={memoryFraction * 100}
@@ -932,9 +1045,14 @@ export function OverviewPage() {
                 thickness={4}
                 tone="auto"
                 label={
-                  systemMemory && totalMem > 0
-                    ? `${Math.round(memoryFraction * 100)}%`
-                    : "—"
+                  <RingLabel
+                    lit={Boolean(systemMemory && totalMem > 0)}
+                    text={
+                      systemMemory && totalMem > 0
+                        ? `${Math.round(memoryFraction * 100)}%`
+                        : "—"
+                    }
+                  />
                 }
                 muted={!(systemMemory && totalMem > 0)}
               />
@@ -965,7 +1083,7 @@ export function OverviewPage() {
               <div className="min-w-0">
                 <div
                   className={cx(
-                    "num text-[26px] leading-none font-semibold tracking-[-0.035em]",
+                    "num text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
                     cacheHitInfo.rate !== null ? "text-ink" : "text-ink3",
                   )}
                 >
@@ -973,13 +1091,22 @@ export function OverviewPage() {
                     ? `${Math.round(cacheHitInfo.rate * 100)}%`
                     : "—"}
                 </div>
-                <div className="mt-1 truncate text-[11px] font-medium text-ink3">
-                  {cacheHitInfo.source === "engine"
-                    ? t("overview.kvEngineLive")
-                    : cacheHitInfo.source === "recent"
-                      ? t("overview.kvRecentAvg")
-                      : t("overview.kvNoData")}
-                </div>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={cacheHitInfo.source ?? "none"}
+                    className="mt-1 truncate text-[11px] font-medium text-ink3"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15 }}
+                  >
+                    {cacheHitInfo.source === "engine"
+                      ? t("overview.kvEngineLive")
+                      : cacheHitInfo.source === "recent"
+                        ? t("overview.kvRecentAvg")
+                        : t("overview.kvNoData")}
+                  </motion.div>
+                </AnimatePresence>
               </div>
               <MiniRing
                 value={(cacheHitInfo.rate ?? 0) * 100}
@@ -987,9 +1114,14 @@ export function OverviewPage() {
                 thickness={4}
                 tone="accent"
                 label={
-                  cacheHitInfo.rate !== null
-                    ? `${Math.round(cacheHitInfo.rate * 100)}%`
-                    : "—"
+                  <RingLabel
+                    lit={cacheHitInfo.rate !== null}
+                    text={
+                      cacheHitInfo.rate !== null
+                        ? `${Math.round(cacheHitInfo.rate * 100)}%`
+                        : "—"
+                    }
+                  />
                 }
                 muted={cacheHitInfo.rate === null}
               />
@@ -1008,62 +1140,92 @@ export function OverviewPage() {
               <SectionTitle
                 title={t("overview.activeSessions")}
                 meta={
-                  activeRows.length > 0 ? (
-                    <span className="inline-flex items-center gap-1.5 text-good">
-                      <PulseDot color="var(--good)" size={5} active />
-                      <span className="num">{t("overview.inProgress", { count: activeRows.length })}</span>
-                      {queuedCount > 0 ? (
-                        <span className="num text-ink3">
-                          · {t("overview.queuedCount", { count: queuedCount })}
-                        </span>
-                      ) : null}
-                    </span>
-                  ) : (
-                    <span>{running ? t("overview.standingBy") : t("overview.idle")}</span>
-                  )
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={activeRows.length > 0 ? "busy" : "idle"}
+                      className={cx(
+                        "inline-flex items-center gap-1.5",
+                        activeRows.length > 0 && "text-good",
+                      )}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.16 }}
+                    >
+                      {activeRows.length > 0 ? (
+                        <>
+                          <PulseDot color="var(--good)" size={5} active />
+                          <span className="num">{t("overview.inProgress", { count: activeRows.length })}</span>
+                          {queuedCount > 0 ? (
+                            <span className="num text-ink3">
+                              · {t("overview.queuedCount", { count: queuedCount })}
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span>{running ? t("overview.standingBy") : t("overview.idle")}</span>
+                      )}
+                    </motion.span>
+                  </AnimatePresence>
                 }
               />
 
-              {activeRows.length === 0 ? (
-                <div className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 px-4 py-5 text-center dark:bg-white/[0.025]">
-                  <Icon name="pulse" size={16} className="text-ink3/65" />
-                  <span className="text-[12px] text-ink2">
-                    {running ? t("overview.noActiveRequests") : t("overview.engineNotRunning")}
-                  </span>
-                  <span className="num text-[10.5px] text-ink3/75">
-                    {t("overview.todaySummary", {
-                      requests: todayUsage?.requests ?? 0,
-                      tokens: tokens(todayUsage?.totalTokens ?? 0),
-                      port: gatewayPort,
-                    })}
-                  </span>
-                </div>
-              ) : (
-                <div className="mt-2 flex max-h-[190px] min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:max-h-none">
-                  {/* 表头与行共用列模板；滚动时表头吸顶。 */}
-                  <div
-                    className="sticky top-0 grid h-[24px] shrink-0 items-center gap-2 border-b border-line/60 bg-surface px-1 text-[10.5px] font-medium text-ink3/85"
-                    style={{ gridTemplateColumns: ACTIVE_GRID }}
+              <AnimatePresence mode="wait" initial={false}>
+                {activeRows.length === 0 ? (
+                  <motion.div
+                    key="empty"
+                    className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 px-4 py-5 text-center dark:bg-white/[0.025]"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18 }}
                   >
-                    <span>{t("overview.colPhase")}</span>
-                    <span>{t("overview.colProtocol")}</span>
-                    <span>{t("overview.colSession")}</span>
-                    <span>{t("overview.colProgress")}</span>
-                    <span className="truncate text-right">{t("overview.colRate")}</span>
-                    <span className="truncate text-right">{t("overview.colRemaining")}</span>
-                    <span className="sr-only">{t("overview.colAction")}</span>
-                  </div>
-                  <div className="divide-y divide-line/60">
-                    {activeRows.map((row) => (
-                      <ActiveRequestRow
-                        key={row.id}
-                        row={row}
-                        onStop={(id) => void stopRequest(id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
+                    <Icon name="pulse" size={16} className="text-ink3/65" />
+                    <span className="text-[12px] text-ink2">
+                      {running ? t("overview.noActiveRequests") : t("overview.engineNotRunning")}
+                    </span>
+                    <span className="num text-[10.5px] text-ink3/75">
+                      {t("overview.todaySummary", {
+                        requests: todayUsage?.requests ?? 0,
+                        tokens: tokens(todayUsage?.totalTokens ?? 0),
+                        port: gatewayPort,
+                      })}
+                    </span>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key="table"
+                    className="mt-2 flex max-h-[190px] min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:max-h-none"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    {/* 表头与行共用列模板；滚动时表头吸顶。 */}
+                    <div
+                      className="sticky top-0 grid h-[24px] shrink-0 items-center gap-2 border-b border-line/60 bg-surface px-1 text-[10.5px] font-medium text-ink3/85"
+                      style={{ gridTemplateColumns: ACTIVE_GRID }}
+                    >
+                      <span>{t("overview.colPhase")}</span>
+                      <span>{t("overview.colProtocol")}</span>
+                      <span>{t("overview.colSession")}</span>
+                      <span>{t("overview.colProgress")}</span>
+                      <span className="truncate text-right">{t("overview.colRate")}</span>
+                      <span className="truncate text-right">{t("overview.colRemaining")}</span>
+                      <span className="sr-only">{t("overview.colAction")}</span>
+                    </div>
+                    <div className="divide-y divide-line/60">
+                      {activeRows.map((row) => (
+                        <ActiveRequestRow
+                          key={row.id}
+                          row={row}
+                          onStop={(id) => void stopRequest(id)}
+                        />
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
 
             {/* 最近请求 */}
@@ -1091,14 +1253,34 @@ export function OverviewPage() {
                 }
               />
 
-              {filteredDone.length === 0 ? (
-                <div className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 py-6 text-center text-[12px] text-ink3 dark:bg-white/[0.025]">
-                  <Icon name="clock" size={15} className="text-ink3/65" />
-                  <span>{t("overview.noRequests")}</span>
-                </div>
-              ) : (
-                <RecentRequestsList rows={filteredDone} />
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {filteredDone.length === 0 ? (
+                  <motion.div
+                    key="empty"
+                    className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 py-6 text-center text-[12px] text-ink3 dark:bg-white/[0.025]"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <Icon name="clock" size={15} className="text-ink3/65" />
+                    <span>{t("overview.noRequests")}</span>
+                  </motion.div>
+                ) : (
+                  // key 挂 filter：切换筛选时整表交叉淡入淡出；同一筛选下的
+                  // 新请求到达仍走逐行入场动画，不受影响。
+                  <motion.div
+                    key={`list-${filter}`}
+                    className="flex min-h-0 flex-1 flex-col"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <RecentRequestsList rows={filteredDone} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </section>
           </div>
 
@@ -1122,7 +1304,9 @@ export function OverviewPage() {
           </aside>
         </div>
       </div>
-    </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -1156,12 +1340,47 @@ function SectionTitle({
   );
 }
 
-function LiveBadge(_props: { color: string }) {
+function LiveBadge({ visible }: { color: string; visible: boolean }) {
   const { t } = useTranslation();
+  // AP 常驻、徽章随 isLive 出入场；Pill 的 pulse 是库内圆点动画，
+  // 出入场的 scale/opacity 在这里补。
   return (
-    <Pill tone="accent" dot pulse className="!h-[18px] !px-1.5 !text-[10px]">
-      {t("overview.live")}
-    </Pill>
+    <AnimatePresence initial={false}>
+      {visible ? (
+        <motion.span
+          key="live"
+          className="inline-flex"
+          initial={{ opacity: 0, scale: 0.7 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.7 }}
+          transition={springs.snappy}
+        >
+          <Pill tone="accent" dot pulse className="!h-[18px] !px-1.5 !text-[10px]">
+            {t("overview.live")}
+          </Pill>
+        </motion.span>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+/// MiniRing 的 label 接受 ReactNode：传入交叉淡入淡出节点，muted 态切换
+/// （文字与颜色）不再硬切；环描边本身库内已有 springs.smooth 与
+/// stroke 240ms 过渡。
+function RingLabel({ lit, text }: { lit: boolean; text: string }) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.span
+        key={lit ? "lit" : "muted"}
+        className={cx("num", lit ? "text-ink" : "text-ink3")}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.16 }}
+      >
+        {text}
+      </motion.span>
+    </AnimatePresence>
   );
 }
 
@@ -1458,7 +1677,18 @@ function ActiveRequestRow({
       <span className="flex items-center gap-1.5">
         <PulseDot color={meta.color} size={5} active />
         <Pill tone={meta.tone} className="!h-[18px] !px-1.5 !text-[10px]">
-          {t(meta.labelKey)}
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span
+              key={row.phase}
+              className="inline-block"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+            >
+              {t(meta.labelKey)}
+            </motion.span>
+          </AnimatePresence>
         </Pill>
       </span>
       <span
@@ -1492,22 +1722,34 @@ function ActiveRequestRow({
           ) : null}
         </span>
         <span className="relative mt-1 block h-[3px] w-full overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_7%,transparent)]">
-          {progress.drifting ? (
-            <span
-              className="animate-indeterminate absolute inset-y-0 left-0 w-[28%] rounded-full"
-              style={{
-                background: `color-mix(in oklab, ${progress.color} 56%, transparent)`,
-              }}
-            />
-          ) : (
-            <span
-              className="block h-full rounded-full transition-[width] duration-300"
-              style={{
-                width: `${Math.max(2, (progress.share ?? 0) * 100)}%`,
-                background: progress.color,
-              }}
-            />
-          )}
+          <AnimatePresence initial={false}>
+            {progress.drifting ? (
+              <motion.span
+                key="drifting"
+                className="animate-indeterminate absolute inset-y-0 left-0 w-[28%] rounded-full"
+                style={{
+                  background: `color-mix(in oklab, ${progress.color} 56%, transparent)`,
+                }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+              />
+            ) : (
+              <motion.span
+                key="width"
+                className="block h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(2, (progress.share ?? 0) * 100)}%`,
+                  background: progress.color,
+                }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15 }}
+              />
+            )}
+          </AnimatePresence>
         </span>
       </span>
       <span
@@ -1522,17 +1764,28 @@ function ActiveRequestRow({
         {remainingText}
       </span>
       <span className="flex justify-end">
-        {row.cancellable ? (
-          <button
-            type="button"
-            aria-label={t("overview.stopRequest")}
-            title={t("overview.stopRequest")}
-            onClick={() => onStop(row.id)}
-            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
-          >
-            <Icon name="stop" size={11} weight="fill" />
-          </button>
-        ) : null}
+        <AnimatePresence initial={false}>
+          {row.cancellable ? (
+            <motion.span
+              key="stop"
+              className="flex"
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.7 }}
+              transition={springs.snappy}
+            >
+              <button
+                type="button"
+                aria-label={t("overview.stopRequest")}
+                title={t("overview.stopRequest")}
+                onClick={() => onStop(row.id)}
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[7px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
+              >
+                <Icon name="stop" size={11} weight="fill" />
+              </button>
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
       </span>
     </div>
   );
@@ -1616,14 +1869,25 @@ function DoneRequestRow({
       title={t("overview.copySummaryHint")}
     >
       <span className="flex items-center justify-center">
-        {copied ? (
-          <Icon name="check" size={11} className="text-good" />
-        ) : (
-          <span
-            className="h-1.5 w-1.5 shrink-0 rounded-full"
-            style={{ background: row.failed ? "var(--bad)" : "var(--good)" }}
-          />
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.span
+            key={copied ? "check" : "dot"}
+            className="flex items-center justify-center"
+            initial={{ opacity: 0, scale: 0.6 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.6 }}
+            transition={springs.snappy}
+          >
+            {copied ? (
+              <Icon name="check" size={11} className="text-good" />
+            ) : (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                style={{ background: row.failed ? "var(--bad)" : "var(--good)" }}
+              />
+            )}
+          </motion.span>
+        </AnimatePresence>
       </span>
       <span>
         <span
@@ -1682,7 +1946,6 @@ function SystemStatusCard({
   claude: string;
 }) {
   const { t } = useTranslation();
-  const reading = (value: number | null) => (value === null ? "—" : `${Math.round(value)}`);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <SectionTitle title={t("overview.systemStatus")} />
@@ -1690,26 +1953,26 @@ function SystemStatusCard({
         <StatusTile
           icon="cpu"
           label={t("overview.cpuUsage")}
-          value={reading(metrics?.cpuUsage ?? null)}
+          value={metrics?.cpuUsage ?? null}
           unit="%"
         />
         <StatusTile
           icon="gauge"
           label={t("overview.gpuUsage")}
-          value={reading(metrics?.gpuUsage ?? null)}
+          value={metrics?.gpuUsage ?? null}
           unit="%"
         />
         <StatusTile
           icon="thermometer"
           label={t("overview.cpuTemp")}
-          value={reading(metrics?.cpuTempC ?? null)}
+          value={metrics?.cpuTempC ?? null}
           unit="°C"
           className="[@media(max-height:760px)]:hidden"
         />
         <StatusTile
           icon="thermometer"
           label={t("overview.gpuTemp")}
-          value={reading(metrics?.gpuTempC ?? null)}
+          value={metrics?.gpuTempC ?? null}
           unit="°C"
           className="[@media(max-height:760px)]:hidden"
         />
@@ -1733,10 +1996,14 @@ function StatusTile({
 }: {
   icon: IconName;
   label: string;
-  value: string;
+  value: number | null;
   unit: string;
   className?: string;
 }) {
+  // 与预填充/解码卡同一秒拍平滑：读数走 rAF 插值不再文本跳变；探测失败
+  // (null) 直落「—」，单位后缀做淡入淡出，文字色加 transition-colors。
+  const animated = useAnimatedNumber(value, 280);
+  const display = animated === null ? "—" : `${Math.round(animated)}`;
   return (
     <div
       className={cx(
@@ -1751,15 +2018,26 @@ function StatusTile({
       <div className="flex items-baseline gap-1">
         <span
           className={cx(
-            "num text-[20px] leading-none font-semibold tracking-[-0.03em]",
-            value === "—" ? "text-ink3" : "text-ink",
+            "num text-[20px] leading-none font-semibold tracking-[-0.03em] transition-colors",
+            animated === null ? "text-ink3" : "text-ink",
           )}
         >
-          {value}
+          {display}
         </span>
-        {value === "—" ? null : (
-          <span className="num text-[11px] font-medium text-ink3">{unit}</span>
-        )}
+        <AnimatePresence initial={false}>
+          {animated !== null ? (
+            <motion.span
+              key="unit"
+              className="num text-[11px] font-medium text-ink3"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+            >
+              {unit}
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
       </div>
     </div>
   );
