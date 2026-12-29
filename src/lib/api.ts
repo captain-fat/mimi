@@ -244,6 +244,8 @@ export const api = {
     call<ChatSnapshot>("open_chat", { threadId }),
   deleteChat: (threadId: string) =>
     call<ChatSnapshot>("delete_chat", { threadId }),
+  deleteMedia: (paths: string[]) =>
+    call<ChatSnapshot>("delete_media", { paths }),
   renameChat: (threadId: string, title: string) =>
     call<ChatSnapshot>("rename_chat", { threadId, title }),
   pinChat: (threadId: string, pinned: boolean) =>
