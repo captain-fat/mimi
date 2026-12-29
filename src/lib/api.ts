@@ -27,6 +27,8 @@ import type {
   PackTaskView,
   TrayContentMode,
   TrayIconMode,
+  UpdateChannel,
+  UpdateMetadata,
   MetricsSnapshot,
   RepoInstall,
   RuntimeView,
@@ -59,6 +61,9 @@ export const api = {
     call<{ version: string; supportDir: string; logsDir: string; startedAt: number }>(
       "app_info",
     ),
+
+  checkUpdate: (channel: UpdateChannel) =>
+    call<UpdateMetadata | null>("check_update", { channel }),
 
   systemMemory: () =>
     call<{ usedBytes: number; totalBytes: number }>("system_memory_usage"),

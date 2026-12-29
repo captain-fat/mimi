@@ -6,15 +6,17 @@
 //
 // 更新包与签名由 scripts/release.sh 随 release 发布：
 // MIMI-<version>-<arch>.app.tar.gz + .sig（minisign）+ update.json（manifest）。
-// endpoint 配置在 tauri.conf.json 的 plugins.updater。
+// 正式版使用 tauri.conf.json 的 plugins.updater endpoint；测试版由 Rust
+// 按 Release 列表动态指定 endpoint，下载和验签仍走同一个 updater.pipeline。
 
 import { create } from "zustand";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { toast } from "midou-ui";
 
 import i18n from "../i18n";
-import { errorMessage } from "./api";
+import { api, errorMessage } from "./api";
+import type { UpdateChannel } from "./types";
 
 export type UpdateStatus =
   | "idle"
@@ -26,6 +28,7 @@ export type UpdateStatus =
   | "error";
 
 interface UpdateStore {
+  channel: UpdateChannel;
   status: UpdateStatus;
   /** 更新服务器公告的版本号。 */
   version: string | null;
@@ -34,6 +37,7 @@ interface UpdateStore {
   /** 下载进度 0–100；null 表示服务器没有给出总大小。 */
   progress: number | null;
   error: string | null;
+  setChannel: (channel: UpdateChannel) => void;
   checkForUpdate: (opts?: { silent?: boolean }) => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   restartApp: () => Promise<void>;
@@ -43,12 +47,31 @@ interface UpdateStore {
 // Update 实例持有 Rust 侧资源，不进 store（store 只放可序列化状态）；
 // 被替换或 dismiss 时关闭。
 let handle: Update | null = null;
+let checkSequence = 0;
 
 // 下载进度最多每 150ms 写一次 store：chunk 事件是高频的，逐条写入会让订阅
 // 组件按 chunk 频率重渲染（与 store.ts 下载进度的合并节奏一致）。
 const PROGRESS_FLUSH_MS = 150;
+const UPDATE_CHANNEL_STORAGE_KEY = "mimi.updateChannel";
+
+function storedUpdateChannel(): UpdateChannel {
+  try {
+    return localStorage.getItem(UPDATE_CHANNEL_STORAGE_KEY) === "test" ? "test" : "stable";
+  } catch {
+    return "stable";
+  }
+}
+
+function persistUpdateChannel(channel: UpdateChannel) {
+  try {
+    localStorage.setItem(UPDATE_CHANNEL_STORAGE_KEY, channel);
+  } catch {
+    // The in-memory channel still works when storage is restricted.
+  }
+}
 
 export const useUpdater = create<UpdateStore>((set, get) => ({
+  channel: storedUpdateChannel(),
   status: "idle",
   version: null,
   body: null,
@@ -60,10 +83,17 @@ export const useUpdater = create<UpdateStore>((set, get) => ({
     // ready（更新包已安装、等重启）时重查没有意义：运行版本仍是旧版，check()
     // 会把同一版本再报成「新版本」，把已装好的更新打回 available 并丢掉重启入口。
     if (get().status === "checking" || get().status === "ready") return;
+    const channel = get().channel;
+    const sequence = ++checkSequence;
+    closeHandle();
     set({ status: "checking", error: null });
     try {
-      const update = await check();
-      closeHandle();
+      const metadata = await api.checkUpdate(channel);
+      const update = metadata ? new Update(metadata) : null;
+      if (sequence !== checkSequence || get().channel !== channel) {
+        if (update) void update.close().catch(() => undefined);
+        return;
+      }
       if (!update) {
         set({
           status: "uptodate",
@@ -82,10 +112,27 @@ export const useUpdater = create<UpdateStore>((set, get) => ({
         progress: null,
       });
     } catch (error) {
+      if (sequence !== checkSequence || get().channel !== channel) return;
       const message = errorMessage(error);
       set({ status: "error", error: message });
       if (!silent) toast.error(i18n.t("settings.checkUpdateFailed"), message);
     }
+  },
+
+  setChannel: (channel) => {
+    if (get().channel === channel) return;
+    // Invalidate an in-flight check before clearing the old channel's handle.
+    checkSequence += 1;
+    closeHandle();
+    persistUpdateChannel(channel);
+    set({
+      channel,
+      status: "idle",
+      version: null,
+      body: null,
+      progress: null,
+      error: null,
+    });
   },
 
   downloadAndInstall: async () => {
@@ -130,6 +177,7 @@ export const useUpdater = create<UpdateStore>((set, get) => ({
   },
 
   dismiss: () => {
+    checkSequence += 1;
     closeHandle();
     set({ status: "idle", version: null, body: null, progress: null, error: null });
   },
