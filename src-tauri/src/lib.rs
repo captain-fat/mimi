@@ -25,6 +25,7 @@ mod sysmon;
 mod text_tools;
 mod tray;
 mod tts;
+mod updater;
 mod videos;
 mod voices;
 mod workspaces;
@@ -239,6 +240,7 @@ pub fn run() {
             commands::bootstrap,
             commands::refresh,
             commands::app_info,
+            updater::check_update,
             commands::hardware_info,
             commands::system_memory_usage,
             commands::system_metrics,

@@ -117,6 +117,11 @@ export default {
   // app update
   updateTitle: "App update",
   updateDetailIdle: "Checked automatically at startup; you can also check manually",
+  updateChannel: "Update channel",
+  updateChannelTest: "Test",
+  updateChannelStable: "Stable",
+  updateChannelTestDetail: "Receive all releases, including dev and prereleases",
+  updateChannelStableDetail: "Receive stable releases only",
   checkUpdate: "Check for updates",
   checkingUpdate: "Checking…",
   upToDate: "You're up to date",

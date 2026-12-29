@@ -3,7 +3,7 @@
 
 import { useTranslation } from "react-i18next";
 
-import { Button, Card, cx } from "midou-ui";
+import { Button, Card, cx, Segmented } from "midou-ui";
 
 import { MarkdownView } from "./Markdown";
 import { useUpdater } from "../lib/updater";
@@ -18,6 +18,8 @@ export function UpdateCard() {
   const body = useUpdater((state) => state.body);
   const progress = useUpdater((state) => state.progress);
   const error = useUpdater((state) => state.error);
+  const channel = useUpdater((state) => state.channel);
+  const setChannel = useUpdater((state) => state.setChannel);
   const checkForUpdate = useUpdater((state) => state.checkForUpdate);
   const downloadAndInstall = useUpdater((state) => state.downloadAndInstall);
   const restartApp = useUpdater((state) => state.restartApp);
@@ -25,6 +27,8 @@ export function UpdateCard() {
 
   const expanded =
     status === "available" || status === "downloading" || status === "ready";
+  const channelLocked =
+    status === "checking" || status === "downloading" || status === "ready";
 
   const detail =
     status === "checking"
@@ -63,11 +67,36 @@ export function UpdateCard() {
           variant="secondary"
           size="sm"
           loading={status === "checking"}
-          disabled={status === "downloading" || status === "ready"}
+          disabled={channelLocked}
           onClick={() => void checkForUpdate()}
         >
           {t("settings.checkUpdate")}
         </Button>
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3 border-t border-line/70 pt-3">
+        <div className="min-w-0">
+          <div className="text-[12px] font-medium text-ink2">
+            {t("settings.updateChannel")}
+          </div>
+          <div className="mt-0.5 text-[11px] text-ink3">
+            {t(
+              channel === "test"
+                ? "settings.updateChannelTestDetail"
+                : "settings.updateChannelStableDetail",
+            )}
+          </div>
+        </div>
+        <Segmented
+          size="sm"
+          value={channel}
+          disabled={channelLocked}
+          onChange={setChannel}
+          className="shrink-0"
+          options={[
+            { value: "test", label: t("settings.updateChannelTest") },
+            { value: "stable", label: t("settings.updateChannelStable") },
+          ]}
+        />
       </div>
       {expanded && version ? (
         <div className="mt-3 space-y-2.5 border-t border-line/70 pt-3">

@@ -8,7 +8,7 @@
 ```
 
 版本号支持 SemVer 预发布后缀（如 `3.1.7-dev1`）。此类版本会自动以 GitHub prerelease
-创建，不会被应用内更新当作最新正式版。
+创建，不会被正式版渠道当作最新正式版；测试版渠道可以接收到它。
 
 ## 固定流程
 
@@ -87,11 +87,14 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`，否则报密钥解码错误。**务必离线备份私钥**：丢了私钥，老用户就收不到应用内
   更新，只能手动重装。生成新密钥对：`npx tauri signer generate -w <path>`；换钥后
   要把新公钥同步进 tauri.conf.json，并考虑旧版本用户无法再收到更新。
-- **manifest**：`update.json` 由 `scripts/release.sh` 生成并作为 release 资产上传。
-  endpoint 是 `https://github.com/imi4u36d/mimi/releases/latest/download/update.json`
-  ——GitHub 的 `/releases/latest/download/` 路径永远指向最新**正式** release 的同名
-  资产（draft 与 prerelease 不算——误打 prerelease tag 的更新对所有已装更新器不可见），
-  不需要额外托管，也不占 GitHub API 限额。`notes` 取 CHANGELOG 版本段的 intro 段。
+- **manifest 与渠道**：`update.json` 由 `scripts/release.sh` 生成并作为 release 资产上传。
+  正式版使用 `https://github.com/imi4u36d/mimi/releases/latest/download/update.json`：
+  GitHub 的 `/releases/latest/download/` 路径只指向最新**正式** release（draft 与
+  prerelease 不算），不占 GitHub API 限额；客户端还会拒绝 semver 预发布版本。
+  测试版通过 GitHub Releases API 分页读取公开 release，选择最高的 semver 版本，包括
+  stable、dev 和 prerelease，再动态设置 updater endpoint；draft 和 `packs` 等无关
+  release 会被跳过。选中的 release 缺少 `update.json` 时检查失败，不静默安装旧版本。
+  渠道选择保存在本地，启动静默检查与手动检查共用。`notes` 取 CHANGELOG 版本段的 intro 段。
 - **产物开关**：`tauri.conf.json` 的 `bundle.createUpdaterArtifacts: true` 开启更新包
   生成（默认 false）。开启后 `tauri build` 产出 `*.app.tar.gz`，CLI 用私钥签出 `.sig`；
   私钥缺失时构建会直接报错，不会静默跳过。

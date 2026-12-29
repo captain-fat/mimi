@@ -117,6 +117,11 @@ export default {
   // app update
   updateTitle: "应用更新",
   updateDetailIdle: "启动时自动检查，也可手动检查",
+  updateChannel: "更新渠道",
+  updateChannelTest: "测试版",
+  updateChannelStable: "正式版",
+  updateChannelTestDetail: "可接收所有 Release，包括 dev / pre-release",
+  updateChannelStableDetail: "仅接收正式 Release",
   checkUpdate: "检查更新",
   checkingUpdate: "正在检查…",
   upToDate: "已是最新版本",

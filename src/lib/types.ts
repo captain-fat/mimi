@@ -5,6 +5,17 @@
 /// 分区，不再各占一个顶层页面。
 export type PageId = "chat" | "overview" | "settings";
 
+export type UpdateChannel = "test" | "stable";
+
+export interface UpdateMetadata {
+  rid: number;
+  currentVersion: string;
+  version: string;
+  date?: string;
+  body?: string;
+  rawJson: Record<string, unknown>;
+}
+
 /// Where the app shows an icon outside its window.
 export type TrayIconMode = "dock" | "dock+menubar" | "menubar";
 

@@ -87,10 +87,10 @@ collect_assets() {
 }
 
 make_update_manifest() {
-    # update.json 是应用内更新器（tauri-plugin-updater）的 manifest。endpoint 在
-    # tauri.conf.json 里配置为 GitHub Releases 的 latest-download 路径，它始终
-    # 指向最新 release 的同名资产，因此不需要额外托管。notes 取 CHANGELOG 版本
-    # 段的 intro 段落，与 release 正文同一约定。
+    # update.json 是应用内更新器（tauri-plugin-updater）的 manifest。正式版渠道
+    # 使用 tauri.conf.json 的 latest-download 路径；测试版由客户端按 Release 列表
+    # 动态指定同 tag 的 update.json，因此无需额外托管。notes 取 CHANGELOG 版本段
+    # 的 intro 段落，与 release 正文同一约定。
     local tgz sig url notes
     tgz="$STAGE/MIMI-$VERSION-$UPDATER_ARCH.app.tar.gz"
     sig="$(tr -d '[:space:]' < "$tgz.sig")"
