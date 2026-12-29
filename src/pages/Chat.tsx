@@ -615,16 +615,23 @@ export function ChatPage() {
       <div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-canvas">
         {/* 对话标题与折叠/展开、新建对话统一在顶栏左簇（Chrome.tsx），
             对话区顶部不再画页头与渐隐遮罩。 */}
-        {isEmpty ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-[min(900px,88%)] w-[min(1400px,96%)] -translate-x-1/2 -translate-y-1/2 blur-[44px]"
-            style={{
-              background:
-                "radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in oklab, var(--accent) 20%, transparent) 0%, color-mix(in oklab, var(--accent) 8%, transparent) 48%, transparent 75%)",
-            }}
-          />
-        ) : null}
+        <AnimatePresence initial={false}>
+          {isEmpty ? (
+            <motion.div
+              key="glow"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.gentle}
+              className="pointer-events-none absolute left-1/2 top-1/2 z-0 h-[min(900px,88%)] w-[min(1400px,96%)] -translate-x-1/2 -translate-y-1/2 blur-[44px]"
+              style={{
+                background:
+                  "radial-gradient(ellipse 50% 50% at 50% 50%, color-mix(in oklab, var(--accent) 20%, transparent) 0%, color-mix(in oklab, var(--accent) 8%, transparent) 48%, transparent 75%)",
+              }}
+            />
+          ) : null}
+        </AnimatePresence>
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -638,60 +645,99 @@ export function ChatPage() {
             : "min-h-0 flex-1",
         )}
       >
-        {isEmpty ? (
-          // 与空态输入框同宽，左右边缘对齐。
-          <div className="mx-auto w-full max-w-[720px] px-6">
-            <Welcome threadId={activeThreadId} />
-          </div>
-        ) : (
-          <div
-            ref={contentRef}
-            className="mx-auto w-full max-w-[clamp(820px,calc(75%+12px),1248px)] px-6 pb-6 pt-14 transition-[max-width] duration-[420ms] ease-[var(--ease-spring)]"
-          >
-            {workspaceName ? (
-              <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
-                <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
-                  <Icon name="folder" size={11} />
-                  {workspaceName}
-                </span>
-              </div>
-            ) : null}
-            {visibleMessages.map((message) =>
-              message.role === "user" ? (
-                <UserMessage key={message.id} message={message} />
-              ) : (
-                <AssistantMessage
-                  key={message.id}
-                  message={message}
-                  turnId={message.id}
-                  voiceMode={voiceMode}
-                  stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
-                />
-              ),
-            )}
-            <div className="h-2" />
-          </div>
-        )}
+        {/* 容器级交叉淡入：切会话（key 随 thread id 变化）或空↔对话切换时
+            整列淡入淡出，避免长历史逐消息 exit 的开销。popLayout 让新列
+            立即入流（contentRef 与 ResizeObserver 及时挂到新节点），旧列
+            原地淡出；消息自身的 y:6 入场保留。 */}
+        <AnimatePresence mode="popLayout" initial={false}>
+          {isEmpty ? (
+            // 与空态输入框同宽，左右边缘对齐。
+            <motion.div
+              key="welcome"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.gentle}
+              className="mx-auto w-full max-w-[720px] px-6"
+            >
+              <Welcome threadId={activeThreadId} />
+            </motion.div>
+          ) : (
+            <motion.div
+              key={`thread-${activeThreadId ?? "draft"}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.gentle}
+              ref={contentRef}
+              className="mx-auto w-full max-w-[clamp(820px,calc(75%+12px),1248px)] px-6 pb-6 pt-14 transition-[max-width] duration-[420ms] ease-[var(--ease-spring)]"
+            >
+              <AnimatePresence initial={false}>
+                {workspaceName ? (
+                  <motion.div
+                    key="workspace"
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={springs.gentle}
+                    className="mb-3 flex flex-wrap items-center justify-center gap-1.5"
+                  >
+                    <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
+                      <Icon name="folder" size={11} />
+                      {workspaceName}
+                    </span>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+              {visibleMessages.map((message) =>
+                message.role === "user" ? (
+                  <UserMessage key={message.id} message={message} />
+                ) : (
+                  <AssistantMessage
+                    key={message.id}
+                    message={message}
+                    turnId={message.id}
+                    voiceMode={voiceMode}
+                    stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
+                  />
+                ),
+              )}
+              <div className="h-2" />
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      <div className={cx("relative shrink-0", isEmpty ? "pb-4 pt-0" : "pb-5 pt-2")}>
-        {!isEmpty ? (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-canvas via-canvas/85 to-transparent"
-          />
-        ) : null}
-        {!isEmpty ? (
-          <JumpToBottom
-            visible={jumpVisible}
-            onClick={() => {
-              stickRef.current = true;
-              scrollToBottom(scrollRef);
-              jumpVisibleRef.current = false;
-              setJumpVisible(false);
-            }}
-          />
-        ) : null}
+      <div
+        className={cx(
+          "relative shrink-0 transition-[padding] duration-300 ease-[var(--ease-spring)]",
+          isEmpty ? "pb-4 pt-0" : "pb-5 pt-2",
+        )}
+      >
+        <AnimatePresence initial={false}>
+          {!isEmpty ? (
+            <motion.div
+              key="top-fade"
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.gentle}
+              className="pointer-events-none absolute inset-x-0 -top-10 h-10 bg-gradient-to-t from-canvas via-canvas/85 to-transparent"
+            />
+          ) : null}
+        </AnimatePresence>
+        {/* JumpToBottom 常驻挂载：内部 usePresence 自行播进出场；外层
+            !isEmpty 三元会把它整体卸载、吞掉 exit 动画。 */}
+        <JumpToBottom
+          visible={jumpVisible && !isEmpty}
+          onClick={() => {
+            stickRef.current = true;
+            scrollToBottom(scrollRef);
+            jumpVisibleRef.current = false;
+            setJumpVisible(false);
+          }}
+        />
 
         <div
           className={cx(
@@ -1109,25 +1155,44 @@ const AssistantMessage = memo(function AssistantMessage({
         !streaming && "[content-visibility:auto] [contain-intrinsic-size:auto_180px]",
       )}
     >
-      {showTrace ? (
-        <AssistantTrace
-          reasoning={reasoning}
-          liveReasoning={liveReasoning}
-          thinkingSeconds={thinkingSeconds}
-          streamingTools={stream?.tools}
-          toolCalls={message.toolCalls}
-          toolResults={message.toolResults}
-          open={traceOpen}
-          onToggle={() => setTraceOpen((value) => !value)}
-        />
-      ) : null}
+      {/* trace 块随流式到达推理/工具而挂载（可能发生在隐藏窗口）：
+          纯位移入场、无 exit，避免 opacity 冻结在首帧。 */}
+      <AnimatePresence initial={false}>
+        {showTrace ? (
+          <motion.div
+            key="trace"
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            <AssistantTrace
+              reasoning={reasoning}
+              liveReasoning={liveReasoning}
+              thinkingSeconds={thinkingSeconds}
+              streamingTools={stream?.tools}
+              toolCalls={message.toolCalls}
+              toolResults={message.toolResults}
+              open={traceOpen}
+              onToggle={() => setTraceOpen((value) => !value)}
+            />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <MessageMedia message={message} />
 
       {speechChunks.length ? (
         <div className="mb-2 space-y-1.5">
           {speechChunks.map((chunk) => (
-            <AudioBubble key={chunk.path} path={chunk.path} note={chunk.note} />
+            // 分片流式期间逐段到达（可能发生在隐藏窗口）：纯位移入场。
+            <motion.div
+              key={chunk.path}
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={springs.gentle}
+            >
+              <AudioBubble path={chunk.path} note={chunk.note} />
+            </motion.div>
           ))}
         </div>
       ) : null}
@@ -1136,38 +1201,64 @@ const AssistantMessage = memo(function AssistantMessage({
         <MarkdownView text={content} streaming={streaming} />
       ) : null}
 
-      {message.error ? (
-        <Callout
-          tone="bad"
-          title={message.error}
-          className="mt-2 py-2.5 text-[11.5px]"
-        />
-      ) : null}
+      {/* 错误随流结束出现（后台触发）：纯位移入场、无 exit。 */}
+      <AnimatePresence initial={false}>
+        {message.error ? (
+          <motion.div
+            key="error"
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+            className="mt-2"
+          >
+            <Callout tone="bad" title={message.error} className="py-2.5 text-[11.5px]" />
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
-      {stream ? (
-        <div className={cx("space-y-1", hasAboveWorking && "mt-2")}>
-          {showStage ? (
-            <div className="truncate text-[11.5px] leading-5 text-ink3">{stage}</div>
-          ) : null}
-          <WorkingRow startedAt={stream.startedAt} />
-        </div>
-      ) : (
-        <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3 opacity-80 transition-opacity duration-150 group-hover:opacity-100">
-          {content || message.error ? <CopyButtonIcon text={content} label={t("chat.copyReply")} /> : null}
-          {content && !message.speechPath && !(message.speechPaths?.length) ? (
-            <SpeakButton text={content} />
-          ) : null}
-          {message.finishReason === "length" ? (
-            <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
-              {t("chat.outputLimitReached")}
-            </Pill>
-          ) : null}
-          {message.interrupted ? (
-            <span className="text-[9.5px] text-warn">{t("chat.stopped")}</span>
-          ) : null}
-          <span className="num truncate">{details}</span>
-        </div>
-      )}
+      {/* 流开始 → 工作行淡入（发送是用户动作，窗口必可见，保留 opacity）；
+          流结束 → 工作行即时移除、操作行纯位移入场：流结束可由后台推理
+          触发，exit 冻结在隐藏窗口会（mode="wait" 下）卡住操作行挂载。
+          操作行自身的 transition-opacity 只服务 hover 透明度，原样保留。 */}
+      <AnimatePresence initial={false}>
+        {stream ? (
+          <motion.div
+            key="working"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.15, ease: easings.smooth }}
+            className={cx("space-y-1", hasAboveWorking && "mt-2")}
+          >
+            {showStage ? (
+              <div className="truncate text-[11.5px] leading-5 text-ink3">{stage}</div>
+            ) : null}
+            <WorkingRow startedAt={stream.startedAt} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="actions"
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3 opacity-80 transition-opacity duration-150 group-hover:opacity-100">
+              {content || message.error ? <CopyButtonIcon text={content} label={t("chat.copyReply")} /> : null}
+              {content && !message.speechPath && !(message.speechPaths?.length) ? (
+                <SpeakButton text={content} />
+              ) : null}
+              {message.finishReason === "length" ? (
+                <Pill tone="warn" className="h-[17px] px-1.5 text-[8.5px]">
+                  {t("chat.outputLimitReached")}
+                </Pill>
+              ) : null}
+              {message.interrupted ? (
+                <span className="text-[9.5px] text-warn">{t("chat.stopped")}</span>
+              ) : null}
+              <span className="num truncate">{details}</span>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 });
@@ -1191,14 +1282,22 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
   }, [visible]);
 
   if (!visible) return null;
+  // 流式 350ms 后才挂载：门控到期可能落在隐藏窗口，纯位移入场，
+  // 避免 opacity 冻结在首帧。
   return (
-    <ThinkingIndicator
-      variant="orbital"
-      label={t("chat.working")}
-      meta={duration(Math.max(0, (now - startedAt) / 1000))}
-      active
-      className="py-1 text-[11.5px]"
-    />
+    <motion.div
+      initial={{ y: 6 }}
+      animate={{ y: 0 }}
+      transition={springs.gentle}
+    >
+      <ThinkingIndicator
+        variant="orbital"
+        label={t("chat.working")}
+        meta={duration(Math.max(0, (now - startedAt) / 1000))}
+        active
+        className="py-1 text-[11.5px]"
+      />
+    </motion.div>
   );
 }
 
@@ -1207,6 +1306,13 @@ function MessageMedia({ message }: { message: ChatMessage }) {
   const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(
     null,
   );
+  // 记住最后一份菜单位置：退出期间 menu 已为 null，面板仍需坐标播 exit；
+  // usePresence 让 portal 在关闭后多挂 150ms 播完离场。
+  const lastMenuRef = useRef(menu);
+  if (menu) lastMenuRef.current = menu;
+  const { mounted: menuMounted, state: menuState } = usePresence(Boolean(menu), 150);
+  const menuClosing = menuState === "closing";
+  const shownMenu = menu ?? lastMenuRef.current;
   const paths = message.imagePaths.length
     ? message.imagePaths
     : message.imagePath
@@ -1305,19 +1411,25 @@ function MessageMedia({ message }: { message: ChatMessage }) {
           {message.imageNote ?? message.videoNote}
         </div>
       ) : null}
-      {menu
+      {menuMounted && shownMenu
         ? createPortal(
             <>
               <div
-                className="fixed inset-0 z-[70]"
+                className={cx(
+                  "fixed inset-0 z-[70] transition-opacity duration-150",
+                  menuClosing ? "pointer-events-none opacity-0" : "opacity-100",
+                )}
                 onMouseDown={() => setMenu(null)}
                 onContextMenu={(event) => event.preventDefault()}
               />
               <div
-                className="glass-panel animate-popover-in fixed z-[71] w-[190px] overflow-hidden rounded-[12px] p-1"
+                className={cx(
+                  "glass-panel fixed z-[71] w-[190px] overflow-hidden rounded-[12px] p-1",
+                  menuClosing ? "animate-popover-out pointer-events-none" : "animate-popover-in",
+                )}
                 style={{
-                  left: Math.min(menu.x, window.innerWidth - 200),
-                  top: Math.min(menu.y, window.innerHeight - 150),
+                  left: Math.min(shownMenu.x, window.innerWidth - 200),
+                  top: Math.min(shownMenu.y, window.innerHeight - 150),
                 }}
               >
                 <MenuItem
@@ -1325,7 +1437,7 @@ function MessageMedia({ message }: { message: ChatMessage }) {
                   label={t("chat.openWithDefaultApp")}
                   onClick={() => {
                     setMenu(null);
-                    open(menu.path);
+                    open(shownMenu.path);
                   }}
                 />
                 <MenuItem
@@ -1333,7 +1445,7 @@ function MessageMedia({ message }: { message: ChatMessage }) {
                   label={t("chat.revealInFinder")}
                   onClick={() => {
                     setMenu(null);
-                    reveal(menu.path);
+                    reveal(shownMenu.path);
                   }}
                 />
                 <MenuDivider />
@@ -1342,7 +1454,7 @@ function MessageMedia({ message }: { message: ChatMessage }) {
                   label={t("chat.saveImageAs")}
                   onClick={() => {
                     setMenu(null);
-                    void saveAs(menu.path);
+                    void saveAs(shownMenu.path);
                   }}
                 />
               </div>
@@ -1466,12 +1578,22 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
         copied && "text-good",
       )}
     >
+      {/* check 图标由用户点击弹出（窗口必可见，保留 opacity）；回退由
+          1.4s 定时器触发（可能落在隐藏窗口），首次挂载也可能在隐藏窗口：
+          copy 图标即时显形，无出入场。 */}
       {copied ? (
-        <span key="check" className="inline-flex animate-pop-in">
+        <motion.span
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={springs.snappy}
+          className="inline-flex"
+        >
           <Icon name="check" size={11} />
-        </span>
+        </motion.span>
       ) : (
-        <Icon name="copy" size={11} />
+        <span className="inline-flex">
+          <Icon name="copy" size={11} />
+        </span>
       )}
     </button>
   );
@@ -1521,7 +1643,22 @@ function SpeakButton({ text }: { text: string }) {
         playing && "text-accent",
       )}
     >
-      {busy ? <Spinner size={11} /> : <Icon name="speaker" size={11} />}
+      {/* busy 图标由用户点击弹出（窗口必可见，保留 opacity）；回退由异步
+          合成完成触发（可能落在隐藏窗口）：speaker 图标即时显形，无出入场。 */}
+      {busy ? (
+        <motion.span
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.12, ease: easings.smooth }}
+          className="inline-flex"
+        >
+          <Spinner size={11} />
+        </motion.span>
+      ) : (
+        <span className="inline-flex">
+          <Icon name="speaker" size={11} />
+        </span>
+      )}
     </button>
   );
 }
@@ -1670,48 +1807,75 @@ function ChatComposer({
     >
       <Collapsible open={Boolean(showBanner)}>
         <div className="mb-1.5 flex items-center gap-2 rounded-[12px] border border-line/60 bg-[color-mix(in_oklab,var(--ink)_2.8%,transparent)] px-3.5 py-1.5 text-[11.5px] text-ink2">
-          {videoMode ? (
-            <>
-              <Icon name="film" size={12.5} className="shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 truncate">
-                {t("chat.videoBanner")}
-              </span>
-              {supportsChat ? (
+          {/* 视频/语音同开关切换时 banner 文案交叉淡入（Collapsible 自身
+              开合动画由库负责，这里只管内容互换）。 */}
+          <AnimatePresence mode="wait" initial={false}>
+            {videoMode ? (
+              <motion.div
+                key="video"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15, ease: easings.smooth }}
+                className="flex min-w-0 flex-1 items-center gap-2"
+              >
+                <Icon name="film" size={12.5} className="shrink-0 text-accent" />
+                <span className="min-w-0 flex-1 truncate">
+                  {t("chat.videoBanner")}
+                </span>
+                {supportsChat ? (
+                  <button
+                    type="button"
+                    onClick={onExitMediaMode}
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+                  >
+                    {t("chat.exitVideoMode")}
+                  </button>
+                ) : null}
+              </motion.div>
+            ) : voiceMode ? (
+              <motion.div
+                key="voice"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.15, ease: easings.smooth }}
+                className="flex min-w-0 flex-1 items-center gap-2"
+              >
+                <Icon name="speaker" size={12.5} className="shrink-0 text-accent" />
+                <span className="min-w-0 flex-1 truncate">
+                  {t("chat.voiceBanner")}
+                </span>
                 <button
                   type="button"
-                  onClick={onExitMediaMode}
+                  onClick={onToggleVoiceMode}
                   className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
                 >
-                  {t("chat.exitVideoMode")}
+                  {t("chat.disableVoice")}
                 </button>
-              ) : null}
-            </>
-          ) : voiceMode ? (
-            <>
-              <Icon name="speaker" size={12.5} className="shrink-0 text-accent" />
-              <span className="min-w-0 flex-1 truncate">
-                {t("chat.voiceBanner")}
-              </span>
-              <button
-                type="button"
-                onClick={onToggleVoiceMode}
-                className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink3 transition-colors hover:bg-well hover:text-ink"
+              </motion.div>
+            ) : startingEngine ? (
+              // 引擎启动是 phase 变化（可能在隐藏窗口完成，冻结的 exit 在
+              // mode="wait" 下会卡住后续 banner 内容）：纯位移入场、无 exit。
+              // 视频/语音切换是用户动作，保留 opacity。
+              <motion.div
+                key="starting"
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
+                transition={{ duration: 0.15, ease: easings.smooth }}
+                className="flex min-w-0 flex-1 items-center gap-2"
               >
-                {t("chat.disableVoice")}
-              </button>
-            </>
-          ) : startingEngine ? (
-            <>
-              <Spinner size={11.5} />
-              <span className="min-w-0 flex-1 truncate text-ink3">
-                {engine?.name}{" "}
-                {runtime?.phase ??
-                  (switchingModel
-                    ? t("chat.switchingModel")
-                    : stateLabel(runtime?.state ?? "starting"))}
-              </span>
-            </>
-          ) : null}
+                <Spinner size={11.5} />
+                <span className="min-w-0 flex-1 truncate text-ink3">
+                  {engine?.name}{" "}
+                  {runtime?.phase ??
+                    (switchingModel
+                      ? t("chat.switchingModel")
+                      : stateLabel(runtime?.state ?? "starting"))}
+                </span>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </div>
       </Collapsible>
 
@@ -1721,36 +1885,39 @@ function ChatComposer({
         dragging={dragging}
         dropLabel={t("chat.dropAttachments")}
         attachments={
-          images.length || files.length ? (
-            <AnimatePresence initial={false}>
-              {images.map((path, index) => {
-                const name =
-                  path.split(/[\\/]/).pop() || t("chat.imageAttachment");
-                return (
+          // 直接传 chip 数组；chip 的 exit 由 Composer 容器内的 AP 播放：
+          // 移除最后一个附件时容器在 exit 期间仍挂载，chip 的出场动画
+          // 不再被外层三元连同卸载（见 ChatComposerParts 容器段）。
+          images.length || files.length
+            ? [
+                ...images.map((path, index) => {
+                  const name =
+                    path.split(/[\\/]/).pop() || t("chat.imageAttachment");
+                  return (
+                    <AttachmentChip
+                      key={path}
+                      name={name}
+                      kind="image"
+                      preview={
+                        <LocalImage
+                          path={path}
+                          className="h-7 w-7 rounded-[7px] border border-line object-cover"
+                        />
+                      }
+                      onRemove={() => onRemoveImage(index)}
+                    />
+                  );
+                }),
+                ...files.map((file, index) => (
                   <AttachmentChip
-                    key={path}
-                    name={name}
-                    kind="image"
-                    preview={
-                      <LocalImage
-                        path={path}
-                        className="h-7 w-7 rounded-[7px] border border-line object-cover"
-                      />
-                    }
-                    onRemove={() => onRemoveImage(index)}
+                    key={file.path}
+                    name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
+                    kind={file.kind}
+                    onRemove={() => onRemoveFile(index)}
                   />
-                );
-              })}
-              {files.map((file, index) => (
-                <AttachmentChip
-                  key={file.path}
-                  name={file.name || file.path.split(/[\\/]/).pop() || t("chat.fileAttachment")}
-                  kind={file.kind}
-                  onRemove={() => onRemoveFile(index)}
-                />
-              ))}
-            </AnimatePresence>
-          ) : null
+                )),
+              ]
+            : null
         }
         left={
           <>
@@ -2002,21 +2169,32 @@ function ParamsModal({
               { value: "on", label: t("chat.thinkingModeOn") },
             ]}
           />
-          {draft.thinkingMode === "on" ? (
-            <div className="mt-2.5">
-              <Segmented
-                size="sm"
-                value={draft.reasoningEffort}
-                onChange={(value) => setDraft({ ...draft, reasoningEffort: value })}
-                options={[
-                  { value: "low", label: "Low" },
-                  { value: "medium", label: "Medium" },
-                  { value: "high", label: "High" },
-                  { value: "xhigh", label: "XHigh" },
-                ]}
-              />
-            </div>
-          ) : null}
+          <AnimatePresence initial={false}>
+            {draft.thinkingMode === "on" ? (
+              <motion.div
+                key="effort"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={springs.gentle}
+                className="overflow-hidden"
+              >
+                <div className="mt-2.5">
+                  <Segmented
+                    size="sm"
+                    value={draft.reasoningEffort}
+                    onChange={(value) => setDraft({ ...draft, reasoningEffort: value })}
+                    options={[
+                      { value: "low", label: "Low" },
+                      { value: "medium", label: "Medium" },
+                      { value: "high", label: "High" },
+                      { value: "xhigh", label: "XHigh" },
+                    ]}
+                  />
+                </div>
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
         </div>
 
         <label className="block">

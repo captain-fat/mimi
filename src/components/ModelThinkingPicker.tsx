@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useMemo } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -10,6 +11,7 @@ import {
   Select,
   type SelectGroup,
   type SelectOption,
+  springs,
 } from "midou-ui";
 import { isImageModel, isSpeechModel } from "../lib/capabilities";
 import { shortModel } from "../lib/format";
@@ -130,39 +132,59 @@ export function ModelThinkingPicker({
 
   return (
     <div className="inline-flex min-w-0 items-center gap-1.5">
-      {groups.length > 0 ? (
-        <Select
-          value={selectedValue}
-          groups={groups}
-          onChange={handlePick}
-          icon="models"
-          size="sm"
-          direction="up"
-          align="right"
-          menuWidth="max-content"
-          ghost
-          hideMenuScrollbar
-          searchable
-          searchPlaceholder={t("models.pickerSearch")}
-          emptyText={t("models.pickerNoMatch")}
-          className="w-[210px]"
-          placeholder={value ? shortModel(value) : t("chat.pickModel")}
-        />
-      ) : (
-        // 本机没有可用权重：下拉无处可列，退化为直达「设置 → 模型」的引导按钮；
-        // 调用方未传 onGoModels 时不渲染，与旧实现缺失时不显示 CTA 一致。
-        onGoModels ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="models"
-            title={t("models.pickerNoWeightsHint")}
-            onClick={onGoModels}
+      <AnimatePresence mode="wait" initial={false}>
+        {groups.length > 0 ? (
+          <motion.div
+            key="model-select"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={springs.snappy}
+            className="inline-flex min-w-0"
           >
-            {t("models.pickerNoWeights")}
-          </Button>
-        ) : null
-      )}
+            <Select
+              value={selectedValue}
+              groups={groups}
+              onChange={handlePick}
+              icon="models"
+              size="sm"
+              direction="up"
+              align="right"
+              menuWidth="max-content"
+              ghost
+              hideMenuScrollbar
+              searchable
+              searchPlaceholder={t("models.pickerSearch")}
+              emptyText={t("models.pickerNoMatch")}
+              className="w-[210px]"
+              placeholder={value ? shortModel(value) : t("chat.pickModel")}
+            />
+          </motion.div>
+        ) : (
+          // 本机没有可用权重：下拉无处可列，退化为直达「设置 → 模型」的引导按钮；
+          // 调用方未传 onGoModels 时不渲染，与旧实现缺失时不显示 CTA 一致。
+          onGoModels ? (
+            <motion.div
+              key="no-weights"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={springs.snappy}
+              className="inline-flex min-w-0"
+            >
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="models"
+                title={t("models.pickerNoWeightsHint")}
+                onClick={onGoModels}
+              >
+                {t("models.pickerNoWeights")}
+              </Button>
+            </motion.div>
+          ) : null
+        )}
+      </AnimatePresence>
       <IconButton
         size="iconMd"
         variant="ghost"
@@ -170,21 +192,34 @@ export function ModelThinkingPicker({
         label={t("chat.generationParams")}
         onClick={onOpenParams}
       />
-      <Select<ThinkingLevel>
-        value={currentLevel}
-        options={reasoningOptions}
-        icon={currentLevel === "xhigh" ? "sparkles" : "spark"}
-        size="sm"
-        direction="up"
-        align="right"
-        menuWidth="max-content"
-        ghost
-        hideMenuScrollbar
-        onChange={(next) => {
-          const settings = thinkingLevelToSettings(next);
-          onThinkingChange(settings.mode, settings.effort);
-        }}
-      />
+      {/* 库 Select 的 icon 只收 IconName，无法只动触发器图标；改为对触发器
+          整体做轻量 opacity 交叉淡入，key 仅在跨越 xhigh 边界时变化。 */}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={currentLevel === "xhigh" ? "sparkles" : "spark"}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={springs.snappy}
+          className="inline-flex"
+        >
+          <Select<ThinkingLevel>
+            value={currentLevel}
+            options={reasoningOptions}
+            icon={currentLevel === "xhigh" ? "sparkles" : "spark"}
+            size="sm"
+            direction="up"
+            align="right"
+            menuWidth="max-content"
+            ghost
+            hideMenuScrollbar
+            onChange={(next) => {
+              const settings = thinkingLevelToSettings(next);
+              onThinkingChange(settings.mode, settings.effort);
+            }}
+          />
+        </motion.div>
+      </AnimatePresence>
     </div>
   );
 }

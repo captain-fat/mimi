@@ -494,7 +494,12 @@ export function Composer({
                 className="overflow-hidden"
               >
                 <div className="flex flex-wrap items-center gap-2 border-b border-line/70 px-3 py-2">
-                  {attachments}
+                  {/* chip 自带 AP：移除最后一个附件时容器在 exit 期间仍
+                      挂载，chip 的出场动画得以播放（此前 chip 随外层三元
+                      被连同卸载、exit 被吞）。 */}
+                  <AnimatePresence initial={false}>
+                    {attachments}
+                  </AnimatePresence>
                 </div>
               </motion.div>
             ) : null}

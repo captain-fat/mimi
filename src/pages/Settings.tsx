@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { motion } from "motion/react";
 
 import { AppMark } from "../components/Brand";
 import { PoweredByCard } from "../components/PoweredByCard";
@@ -11,6 +12,7 @@ import {
   AccentPicker,
   Button,
   Card,
+  Collapsible,
   CopyButton,
   copyText,
   cx,
@@ -29,6 +31,7 @@ import {
   SettingsGroup,
   SidebarNav,
   Slider,
+  springs,
   Switch,
   Textarea,
   toast,
@@ -275,10 +278,12 @@ export function SettingsPage() {
 
         {embedded ? (
           <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-            {section === "engines" ? <EnginesPage /> : null}
-            {section === "models" ? <ModelsPage /> : null}
-            {section === "gallery" ? <GalleryPage /> : null}
-            {section === "logs" ? <LogsPage /> : null}
+            <Reveal key={section} direction="none" blur={false} className="h-full min-w-0">
+              {section === "engines" ? <EnginesPage /> : null}
+              {section === "models" ? <ModelsPage /> : null}
+              {section === "gallery" ? <GalleryPage /> : null}
+              {section === "logs" ? <LogsPage /> : null}
+            </Reveal>
           </div>
         ) : (
         <Reveal key={section} direction="none" blur={false} className="min-w-0 flex-1">
@@ -617,14 +622,23 @@ export function SettingsPage() {
               <SectionTitle title={t("settings.interface")} detail={t("settings.interfaceDetail")} />
               <Card>
                 <div className="mb-2 flex flex-wrap items-center gap-2.5 rounded-[10px] border border-line/70 bg-well/50 px-3.5 py-2.5 dark:bg-white/[0.03]">
-                  {gateway.running ? (
-                    <PulseDot color="var(--good)" size={8} active />
-                  ) : (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-bad" />
-                  )}
-                  <span className="text-[12px] font-medium text-ink">
+                  <PulseDot
+                    color={gateway.running ? "var(--good)" : "var(--bad)"}
+                    size={8}
+                    active={gateway.running}
+                    className="[&>span]:transition-colors [&>span]:duration-200"
+                  />
+                  {/* 状态文字由 snapshot 轮询驱动：keyed 重挂载纯位移入场、旧文字即时移除；
+                      状态点变色仍走 CSS transition。 */}
+                  <motion.span
+                    key={gateway.running ? "running" : "stopped"}
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="text-[12px] font-medium text-ink"
+                  >
                     {gateway.running ? t("settings.running") : t("settings.notRunning")}
-                  </span>
+                  </motion.span>
                   <span className="select-text rounded-[6px] bg-well px-2 py-0.5 font-mono text-[11px] text-ink2">
                     {gatewayBase}
                   </span>
@@ -758,7 +772,7 @@ export function SettingsPage() {
                       ]}
                     />
                   </div>
-                  {draft.thinkingMode === "on" ? (
+                  <Collapsible open={draft.thinkingMode === "on"}>
                     <div>
                       <span className="mb-1.5 block text-[11px] text-ink2">{t("settings.reasoningLevel")}</span>
                       <Segmented
@@ -773,7 +787,7 @@ export function SettingsPage() {
                         ]}
                       />
                     </div>
-                  ) : null}
+                  </Collapsible>
                 </div>
                 <Field label={t("settings.systemPrompt")} hint={t("settings.systemPromptHint")}>
                   <Textarea

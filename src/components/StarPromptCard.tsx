@@ -3,7 +3,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 
 import { Button, Card, IconButton, toast } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
@@ -34,8 +34,6 @@ export function StarPromptCard() {
   );
   const [dismissed, setDismissed] = useState(false);
 
-  if (!open || dismissed) return null;
-
   const handleStar = () => {
     api
       .openPath(REPO_URL)
@@ -53,40 +51,46 @@ export function StarPromptCard() {
   };
 
   return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: -12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.24, ease: "easeOut" }}
-      className="fixed right-4 top-[60px] z-40"
-    >
-      <Card padding="none" className="w-[320px] px-4 py-3.5">
-        <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">
-            {t("app.starPromptText")}
-          </p>
-          <IconButton
-            size="iconXs"
-            variant="ghost"
-            icon="close"
-            label={t("common.close")}
-            onClick={() => setDismissed(true)}
-            className="-mr-1.5 -mt-1 shrink-0 text-ink3"
-          />
-        </div>
-        <div className="mt-2.5 flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={handleLater}>
-            {t("app.starPromptLater")}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="sparkles"
-            onClick={handleStar}
-          >
-            {t("app.starPromptStar")}
-          </Button>
-        </div>
-      </Card>
-    </motion.div>
+    <AnimatePresence>
+      {open && !dismissed ? (
+        <motion.div
+          key="star-prompt"
+          initial={reduceMotion ? false : { opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
+          transition={{ duration: 0.24, ease: "easeOut" }}
+          className="fixed right-4 top-[60px] z-40"
+        >
+          <Card padding="none" className="w-[320px] px-4 py-3.5">
+            <div className="flex items-start gap-2">
+              <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink">
+                {t("app.starPromptText")}
+              </p>
+              <IconButton
+                size="iconXs"
+                variant="ghost"
+                icon="close"
+                label={t("common.close")}
+                onClick={() => setDismissed(true)}
+                className="-mr-1.5 -mt-1 shrink-0 text-ink3"
+              />
+            </div>
+            <div className="mt-2.5 flex items-center justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={handleLater}>
+                {t("app.starPromptLater")}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="sparkles"
+                onClick={handleStar}
+              >
+                {t("app.starPromptStar")}
+              </Button>
+            </div>
+          </Card>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

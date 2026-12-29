@@ -88,6 +88,8 @@ function StreamPre({ children }: { children?: ReactNode }) {
 
 function StaticPre({ children }: { children?: ReactNode }) {
   const { text, language } = extractCode(children);
+  // 流式结束（highlightReady 翻转）时本组件挂载，窗口可能不可见：
+  // 即时显形（无入场动画），避免 opacity 入场被 WKWebView 冻结在首帧。
   return (
     <LibraryCodeBlock
       code={text}

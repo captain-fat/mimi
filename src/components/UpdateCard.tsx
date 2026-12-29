@@ -2,8 +2,9 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "motion/react";
 
-import { Button, Card, cx, Segmented } from "midou-ui";
+import { Button, Card, cx, easings, Segmented, springs } from "midou-ui";
 
 import { MarkdownView } from "./Markdown";
 import { useUpdater } from "../lib/updater";
@@ -98,47 +99,75 @@ export function UpdateCard() {
           ]}
         />
       </div>
-      {expanded && version ? (
-        <div className="mt-3 space-y-2.5 border-t border-line/70 pt-3">
-          {body ? (
-            <div className="max-h-44 overflow-y-auto rounded-[10px] border border-line/70 bg-well/50 px-3 py-2 text-[12px] dark:bg-white/[0.03]">
-              <MarkdownView text={body} />
+      <AnimatePresence initial={false}>
+        {expanded && version ? (
+          <motion.div
+            key="update-detail"
+            // version 可由后台静默检查到达（窗口可能隐藏）：height:0 入场冻结
+            // 在首帧会整卡塌成不可见，改位移入场；收起（用户点击）保留高度退场。
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2, ease: easings.smooth }}
+            className="overflow-hidden"
+          >
+            <div className="mt-3 space-y-2.5 border-t border-line/70 pt-3">
+              {body ? (
+                <div className="max-h-44 overflow-y-auto rounded-[10px] border border-line/70 bg-well/50 px-3 py-2 text-[12px] dark:bg-white/[0.03]">
+                  <MarkdownView text={body} />
+                </div>
+              ) : null}
+              {status === "downloading" && progress !== null ? (
+                <div className="h-1.5 overflow-hidden rounded-full bg-well">
+                  <div
+                    className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+              ) : null}
+              {status === "ready" ? (
+                <div className="text-[12px] text-ink3">{t("settings.updateReadyDetail")}</div>
+              ) : null}
+              <div className="flex gap-1.5">
+                {/* 按钮组随状态推进切换（下载完成为轮询驱动）：keyed 重挂载纯位移入场、
+                    旧组即时移除；入场不动 opacity，避免窗口不可见时冻结在首帧渲染空白。 */}
+                {status === "available" ? (
+                  <motion.div
+                    key="available"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="flex gap-1.5"
+                  >
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void downloadAndInstall()}
+                    >
+                      {t("settings.downloadInstall")}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={dismiss}>
+                      {t("settings.later")}
+                    </Button>
+                  </motion.div>
+                ) : status === "ready" ? (
+                  <motion.div
+                    key="ready"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="flex gap-1.5"
+                  >
+                    <Button variant="primary" size="sm" onClick={() => void restartApp()}>
+                      {t("settings.restartToUpdate")}
+                    </Button>
+                  </motion.div>
+                ) : null}
+              </div>
             </div>
-          ) : null}
-          {status === "downloading" && progress !== null ? (
-            <div className="h-1.5 overflow-hidden rounded-full bg-well">
-              <div
-                className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          ) : null}
-          {status === "ready" ? (
-            <div className="text-[12px] text-ink3">{t("settings.updateReadyDetail")}</div>
-          ) : null}
-          <div className="flex gap-1.5">
-            {status === "available" ? (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => void downloadAndInstall()}
-              >
-                {t("settings.downloadInstall")}
-              </Button>
-            ) : null}
-            {status === "ready" ? (
-              <Button variant="primary" size="sm" onClick={() => void restartApp()}>
-                {t("settings.restartToUpdate")}
-              </Button>
-            ) : null}
-            {status === "available" ? (
-              <Button variant="ghost" size="sm" onClick={dismiss}>
-                {t("settings.later")}
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </Card>
   );
 }

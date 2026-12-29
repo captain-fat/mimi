@@ -15,7 +15,8 @@ import {
   ChatSidebar,
   getHighestSessionStatus,
 } from "./ChatSidebarParts";
-import { Empty, toast, useOverlayEscape } from "midou-ui";
+import { AnimatePresence, motion } from "motion/react";
+import { AnimatedNumber, Empty, springs, toast, useOverlayEscape } from "midou-ui";
 
 /// 对话历史侧边栏：对话页左侧栏的主体内容。外壳——推开式布局、右缘拖拽
 /// 调宽与窄窗抽屉降级——由 Chat.tsx 里的 ChatSidebarLayout 承载；折叠/展开
@@ -96,7 +97,7 @@ export function ChatHistorySidebar({
         <span className="inline-flex items-center gap-1.5">
           <span>{t("chat.history")}</span>
           <span className="num rounded-[5px] bg-[color-mix(in_oklab,var(--ink)_5.5%,transparent)] px-1.5 py-px text-[10px] font-normal text-ink3">
-            {threads.length}
+            <AnimatedNumber value={threads.length} />
           </span>
         </span>
       }
@@ -113,56 +114,82 @@ export function ChatHistorySidebar({
         confirmDelete: t("chat.confirmDelete"),
       }}
     >
-      {groups.length === 0 ? (
-        query ? (
-          <div className="px-2 py-8 text-center">
-            <div className="text-[11.5px] text-ink3">{t("chat.noMatchingChats")}</div>
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="mt-1.5 text-[11.5px] font-medium text-accent hover:underline"
+      <AnimatePresence mode="wait" initial={false}>
+        {groups.length === 0 ? (
+          query ? (
+            <motion.div
+              key="no-match"
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.gentle}
+              className="px-2 py-8 text-center"
             >
-              {t("chat.clearSearch")}
-            </button>
-          </div>
-        ) : (
-          <Empty
-            icon="chat"
-            title={t("chat.noChatsYet")}
-            detail={t("chat.noChatsDetail")}
-            className="!px-4 !py-14"
-          />
-        )
-      ) : (
-        groups.map((group) => (
-          <ChatSessionGroup
-            key={group.label}
-            id={group.label}
-            title={group.label}
-            collapsedStatus={getHighestSessionStatus(
-              group.threads.map((thread) =>
-                streamingThreadIds.has(thread.id) ? "running" : "idle",
-              ),
-            )}
-          >
-            {group.threads.map((thread) => (
-              <ChatSessionItem
-                key={thread.id}
-                id={thread.id}
-                title={thread.title || "…"}
-                active={activeThreadId === thread.id}
-                pinned={Boolean(thread.pinnedAt)}
-                status={streamingThreadIds.has(thread.id) ? "running" : "idle"}
-                meta={relativeTime(thread.updatedAt)}
-                onSelect={() => void openThread(thread)}
-                onRename={(nextTitle) => void renameThread(thread, nextTitle)}
-                onTogglePin={() => void pinThread(thread)}
-                onDelete={() => void deleteThread(thread)}
+              <div className="text-[11.5px] text-ink3">{t("chat.noMatchingChats")}</div>
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="mt-1.5 text-[11.5px] font-medium text-accent hover:underline"
+              >
+                {t("chat.clearSearch")}
+              </button>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="empty"
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.gentle}
+            >
+              <Empty
+                icon="chat"
+                title={t("chat.noChatsYet")}
+                detail={t("chat.noChatsDetail")}
+                className="!px-4 !py-14"
               />
-            ))}
-          </ChatSessionGroup>
-        ))
-      )}
+            </motion.div>
+          )
+        ) : (
+          <motion.div
+            key="list"
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            <AnimatePresence mode="popLayout" initial={false}>
+              {groups.map((group) => (
+                <ChatSessionGroup
+                  key={group.label}
+                  id={group.label}
+                  title={group.label}
+                  collapsedStatus={getHighestSessionStatus(
+                    group.threads.map((thread) =>
+                      streamingThreadIds.has(thread.id) ? "running" : "idle",
+                    ),
+                  )}
+                >
+                  <AnimatePresence mode="popLayout" initial={false}>
+                    {group.threads.map((thread) => (
+                      <ChatSessionItem
+                        key={thread.id}
+                        id={thread.id}
+                        title={thread.title || "…"}
+                        active={activeThreadId === thread.id}
+                        pinned={Boolean(thread.pinnedAt)}
+                        status={streamingThreadIds.has(thread.id) ? "running" : "idle"}
+                        meta={relativeTime(thread.updatedAt)}
+                        onSelect={() => void openThread(thread)}
+                        onRename={(nextTitle) => void renameThread(thread, nextTitle)}
+                        onTogglePin={() => void pinThread(thread)}
+                        onDelete={() => void deleteThread(thread)}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </ChatSessionGroup>
+              ))}
+            </AnimatePresence>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </ChatSidebar>
   );
 }

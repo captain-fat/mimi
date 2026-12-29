@@ -7,7 +7,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTranslation } from "react-i18next";
 
@@ -194,62 +194,94 @@ export function Topbar() {
         )}
       >
         {/* 对话页专属左簇：折叠/展开与新建对话，落在红绿灯右侧。收起态的
-            悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。 */}
-        {page === "chat" ? (
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
-            <span className="relative inline-flex">
+            悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。
+            切页时整簇淡入淡出而不是瞬挂瞬没：AP 常驻、条件写在它内部，exit
+            才不会被父级条件渲染连 AP 一起卸载掉。右簇是 ml-auto，左簇在位与
+            否都不改变它的位置，所以只动 opacity/位移，不收宽度（不收也不会
+            挤压右簇，无需借 grid 0fr/1fr 那套技巧）。 */}
+        <AnimatePresence initial={false}>
+          {page === "chat" ? (
+            <motion.div
+              key="chat-cluster"
+              initial={{ opacity: 0, x: -6 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -6 }}
+              transition={springs.gentle}
+              className="flex min-w-0 flex-1 items-center gap-0.5"
+            >
+              <span className="relative inline-flex">
+                <Button
+                  variant="ghost"
+                  size="iconSm"
+                  icon="clock"
+                  active={historyOpen}
+                  aria-label={
+                    historyOpen
+                      ? t("chat.collapseHistory")
+                      : t("chat.expandHistory")
+                  }
+                  aria-pressed={historyOpen}
+                  onClick={() => setHistoryOpen(!historyOpen)}
+                />
+                {/* 后台推理流小圆点：启停由后台流驱动、可能在窗口隐藏时发生，
+                    入场只位移不动 opacity、无 exit；内部脉冲环只在挂载后生效。 */}
+                {backgroundCount > 0 ? (
+                  <motion.span
+                    key="bg-badge"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
+                  >
+                    <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
+                  </motion.span>
+                ) : null}
+              </span>
               <Button
                 variant="ghost"
                 size="iconSm"
-                icon="clock"
-                active={historyOpen}
-                aria-label={
-                  historyOpen
-                    ? t("chat.collapseHistory")
-                    : t("chat.expandHistory")
-                }
-                aria-pressed={historyOpen}
-                onClick={() => setHistoryOpen(!historyOpen)}
+                icon="compose"
+                aria-label={t("chat.newChatAction")}
+                onClick={() => {
+                  setHistoryOpen(false);
+                  void startNewChat();
+                }}
               />
-              {backgroundCount > 0 ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
+              {/* 对话标题紧跟新建按钮：超长截断，宽度由左簇与右簇之间的剩余
+                  空间决定。标题的有无由后端自动命名推送驱动（可能在窗口
+                  隐藏时到达），入场只位移、无 exit；标题文字本身变化（换
+                  会话、改名）key 不变，原地更新不重播动画。 */}
+              {threadTitle ? (
+                <motion.span
+                  key="thread-title"
+                  initial={{ x: -4 }}
+                  animate={{ x: 0 }}
+                  transition={springs.snappy}
+                  className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink"
                 >
-                  <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
-                </span>
+                  {threadTitle}
+                </motion.span>
               ) : null}
-            </span>
-            <Button
-              variant="ghost"
-              size="iconSm"
-              icon="compose"
-              aria-label={t("chat.newChatAction")}
-              onClick={() => {
-                setHistoryOpen(false);
-                void startNewChat();
-              }}
-            />
-            {/* 对话标题紧跟新建按钮：超长截断，宽度由左簇与右簇之间的剩余空间决定。 */}
-            {threadTitle ? (
-              <span className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink">
-                {threadTitle}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
         <div className="ml-auto flex shrink-0 items-center gap-3">
           <div className="flex h-[32px] shrink-0 items-center rounded-full p-[3px]">
             {/* 状态不再单独占一枚点：颜色信号并入右侧启停按钮的图标色
                 （见 StatusGlyph），簇里只剩读数与按钮。 */}
             <RateReadout tps={readoutTps} show={showRate} />
-            {showRate ? (
-              <span
-                aria-hidden="true"
-                className="mx-1 h-3.5 w-px shrink-0 bg-line-strong/60"
-              />
-            ) : null}
+            {/* 分隔线跟读数同节奏收放：常驻挂载只切宽度/外边距，透明度恒定
+                ——showRate 由轮询驱动，opacity 过渡会在窗口隐藏时冻结在
+                首帧；360ms + ease-spring 与 RateReadout 对齐。 */}
+            <span
+              aria-hidden="true"
+              className={cx(
+                "h-3.5 shrink-0 bg-line-strong/60 transition-[width,margin] duration-[360ms] ease-[var(--ease-spring)]",
+                showRate ? "mx-1 w-px" : "mx-0 w-0",
+              )}
+            />
             <StatusGlyph
               phase={statusPhase}
               running={running}
@@ -448,12 +480,24 @@ function StatusGlyph({
       >
         <span className="min-w-0 overflow-hidden">{name}</span>
       </span>
-      <span className="grid h-[26px] w-[26px] shrink-0 place-items-center">
-        {phase === "starting" ? (
-          <Spinner size={12} />
-        ) : (
-          <Icon name={actionIcon} size={11.5} />
-        )}
+      {/* 中央图标随 phase 以 keyed 重挂载切换：phase 来自 snapshot 轮询，
+          可能在窗口隐藏时切换，入场只位移、无 opacity、无 exit，旧图标
+          即时卸载。key 把 starting 单独标成 spinner：running 与 starting
+          的 actionIcon 同为 stop，不另设 key 就换不出动画。 */}
+      <span className="relative grid h-[26px] w-[26px] shrink-0 place-items-center">
+        <motion.span
+          key={phase === "starting" ? "spinner" : actionIcon}
+          initial={{ y: 4 }}
+          animate={{ y: 0 }}
+          transition={springs.snappy}
+          className="absolute inset-0 grid place-items-center"
+        >
+          {phase === "starting" ? (
+            <Spinner size={12} />
+          ) : (
+            <Icon name={actionIcon} size={11.5} />
+          )}
+        </motion.span>
       </span>
     </button>
   );

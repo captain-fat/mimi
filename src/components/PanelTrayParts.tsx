@@ -9,6 +9,7 @@ import { Children, useEffect, useId, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   cx,
+  easings,
   GlowFrame,
   Icon,
   type IconName,
@@ -127,8 +128,16 @@ export function TrayHeader({
                 size={6}
                 color={statusToneColor[statusTone]}
                 active={pulse && (statusTone === "good" || statusTone === "accent")}
+                className="[&>span]:transition-colors [&>span]:duration-200"
               />
-              {status}
+              <motion.span
+                key={typeof status === "string" ? status : "status"}
+                initial={{ y: 3 }}
+                animate={{ y: 0 }}
+                transition={{ duration: 0.16, ease: easings.out }}
+              >
+                {status}
+              </motion.span>
             </span>
           ) : null}
         </div>
@@ -205,22 +214,48 @@ export function TrayActionButton({
       )}
     >
       {loading ? (
-        <Spinner size={13} className="shrink-0" />
+        <motion.span
+          key="spinner"
+          initial={{ y: 3 }}
+          animate={{ y: 0 }}
+          transition={springs.snappy}
+          className="flex shrink-0 items-center justify-center"
+        >
+          <Spinner size={13} className="shrink-0" />
+        </motion.span>
       ) : (
-        <Icon
-          name={icon}
-          size={14.5}
-          className={cx(
-            "shrink-0",
-            variant === "accent"
-              ? "text-accent"
-              : active
-                ? "text-good"
-                : undefined,
-          )}
-        />
+        <motion.span
+          key={icon}
+          // 面板失焦自动隐藏：异步完成（启停/复制）可能在隐藏窗口挂载图标，
+          // 去 opacity 仅留 scale（冻结时仅缩小、仍可见）。
+          initial={{ scale: 0.8 }}
+          animate={{ scale: 1 }}
+          transition={springs.snappy}
+          className="flex shrink-0 items-center justify-center"
+        >
+          <Icon
+            name={icon}
+            size={14.5}
+            className={cx(
+              "shrink-0",
+              variant === "accent"
+                ? "text-accent"
+                : active
+                  ? "text-good"
+                  : undefined,
+            )}
+          />
+        </motion.span>
       )}
-      <span className="truncate">{label}</span>
+      <motion.span
+        key={typeof label === "string" ? label : "label"}
+        initial={{ y: 2 }}
+        animate={{ y: 0 }}
+        transition={{ duration: 0.14, ease: easings.out }}
+        className="truncate"
+      >
+        {label}
+      </motion.span>
     </motion.button>
   );
 }
@@ -324,9 +359,17 @@ export function TrayTrendCard({
             {title}
           </span>
           {badge ? (
-            <Pill tone={live ? "accent" : "neutral"} dot={live} pulse={live} className="!h-[18px] !px-1.5 !text-[10px]">
-              {badge}
-            </Pill>
+            <motion.span
+              key="live-badge"
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="inline-flex shrink-0 items-center"
+            >
+              <Pill tone={live ? "accent" : "neutral"} dot={live} pulse={live} className="!h-[18px] !px-1.5 !text-[10px]">
+                {badge}
+              </Pill>
+            </motion.span>
           ) : null}
           {meta ? (
             <span className="num min-w-0 truncate text-[10px] font-medium text-ink3">
@@ -337,7 +380,7 @@ export function TrayTrendCard({
         <div className="flex shrink-0 items-baseline gap-1">
           <span
             className={cx(
-              "num leading-none font-bold tracking-[-0.03em]",
+              "num leading-none font-bold tracking-[-0.03em] transition-colors duration-200",
               compact ? "text-[20px]" : "text-[22px]",
               valueMuted ? "text-ink3" : "text-ink",
             )}
@@ -345,7 +388,15 @@ export function TrayTrendCard({
             {value}
           </span>
           {unit ? (
-            <span className="text-[11px] font-medium text-ink3">{unit}</span>
+            <motion.span
+              key="unit"
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="text-[11px] font-medium text-ink3"
+            >
+              {unit}
+            </motion.span>
           ) : null}
         </div>
       </div>
@@ -388,7 +439,11 @@ export function TrayTrendCard({
           ) : null}
         </svg>
         {live && last ? (
-          <span
+          <motion.span
+            key="trend-pulse"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
             aria-hidden="true"
             className="pointer-events-none absolute"
             style={{
@@ -397,7 +452,7 @@ export function TrayTrendCard({
             }}
           >
             <PulseDot size={6} color={color} active />
-          </span>
+          </motion.span>
         ) : null}
       </div>
     </div>
@@ -471,16 +526,32 @@ export function TrayMetricTile({
         </div>
         {badge ? (
           live ? (
-            <Pill
-              tone="accent"
-              dot
-              pulse
-              className="!h-[17px] shrink-0 !px-1.5 !text-[9.5px]"
+            <motion.span
+              key="badge-pill"
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="inline-flex shrink-0 items-center"
+            >
+              <Pill
+                tone="accent"
+                dot
+                pulse
+                className="!h-[17px] shrink-0 !px-1.5 !text-[9.5px]"
+              >
+                {badge}
+              </Pill>
+            </motion.span>
+          ) : (
+            <motion.span
+              key="badge-text"
+              initial={{ y: 3 }}
+              animate={{ y: 0 }}
+              transition={{ duration: 0.14, ease: easings.out }}
+              className="shrink-0 text-[10px] font-medium text-accent"
             >
               {badge}
-            </Pill>
-          ) : (
-            <span className="shrink-0 text-[10px] font-medium text-accent">{badge}</span>
+            </motion.span>
           )
         ) : null}
       </div>
@@ -491,7 +562,7 @@ export function TrayMetricTile({
             <div className="flex items-baseline gap-1">
               <span
                 className={cx(
-                  "num truncate leading-none font-bold tracking-[-0.025em]",
+                  "num truncate leading-none font-bold tracking-[-0.025em] transition-colors duration-200",
                   compact ? "text-[17.5px]" : "text-[19px]",
                   valueMuted ? "text-ink3" : "text-ink",
                 )}
@@ -499,7 +570,15 @@ export function TrayMetricTile({
                 {value}
               </span>
               {unit ? (
-                <span className="shrink-0 text-[10.5px] font-medium text-ink3">{unit}</span>
+                <motion.span
+                  key="unit"
+                  initial={{ y: 4 }}
+                  animate={{ y: 0 }}
+                  transition={springs.snappy}
+                  className="shrink-0 text-[10.5px] font-medium text-ink3"
+                >
+                  {unit}
+                </motion.span>
               ) : null}
             </div>
           ) : null}
@@ -563,7 +642,11 @@ export function TrayMetricTile({
             ) : null}
           </svg>
           {sparkline.live && sparkWave.last ? (
-            <span
+            <motion.span
+              key="spark-pulse"
+              initial={{ y: 3 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
               aria-hidden="true"
               className="pointer-events-none absolute"
               style={{
@@ -572,7 +655,7 @@ export function TrayMetricTile({
               }}
             >
               <PulseDot size={5} color={sparkColor} active />
-            </span>
+            </motion.span>
           ) : null}
         </div>
       ) : null}
@@ -647,8 +730,16 @@ export function TraySessionList({
         ) : null}
       </div>
       {hasItems ? (
-        <>
-          <div
+        <motion.div
+          key="session-rows"
+          initial={{ y: 6 }}
+          animate={{ y: 0 }}
+          transition={springs.gentle}
+          className={cx("flex flex-col", fill && "min-h-0 flex-1")}
+        >
+          <motion.div
+            layout={canFold ? true : undefined}
+            transition={springs.gentle}
             style={applyMaxHeight ? { maxHeight } : undefined}
             className={cx(
               "flex flex-col gap-1.5",
@@ -657,14 +748,21 @@ export function TraySessionList({
             )}
           >
             <AnimatePresence initial={false}>{visibleItems}</AnimatePresence>
-          </div>
+          </motion.div>
           {canFold ? (
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
               className="mt-2 flex h-[28px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border border-line/80 bg-surface/70 text-[11px] font-medium text-ink2 transition-colors hover:border-line-strong hover:bg-surface hover:text-ink dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
             >
-              <span>{expanded ? collapseLabel : expandLabel(hiddenCount)}</span>
+              <motion.span
+                key={expanded ? "collapse" : `expand:${hiddenCount}`}
+                initial={{ y: 2 }}
+                animate={{ y: 0 }}
+                transition={{ duration: 0.14, ease: easings.out }}
+              >
+                {expanded ? collapseLabel : expandLabel(hiddenCount)}
+              </motion.span>
               <motion.span
                 animate={{ rotate: expanded ? 180 : 0 }}
                 transition={springs.snappy}
@@ -674,16 +772,30 @@ export function TraySessionList({
               </motion.span>
             </button>
           ) : null}
-        </>
+        </motion.div>
       ) : fill ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 text-center text-[11px] text-ink3">
+        <motion.div
+          key="empty-fill"
+          initial={{ y: 6 }}
+          animate={{ y: 0 }}
+          transition={springs.gentle}
+          className="flex min-h-0 flex-1 items-center justify-center gap-1.5 px-2 py-2 text-center text-[11px] text-ink3"
+        >
           {emptyIcon ? (
             <Icon name={emptyIcon} size={13} className="shrink-0 text-ink3/60" />
           ) : null}
           <span className="truncate">{emptyLabel}</span>
-        </div>
+        </motion.div>
       ) : (
-        <div className="py-3 text-center text-[11.5px] text-ink3">{emptyLabel}</div>
+        <motion.div
+          key="empty-inline"
+          initial={{ y: 6 }}
+          animate={{ y: 0 }}
+          transition={springs.gentle}
+          className="py-3 text-center text-[11.5px] text-ink3"
+        >
+          {emptyLabel}
+        </motion.div>
       )}
     </div>
   );

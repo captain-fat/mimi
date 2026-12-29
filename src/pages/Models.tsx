@@ -11,7 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { FamilyMark } from "../components/FamilyMark";
 import { HubSheet } from "../components/HubSheet";
 import { EngineMark } from "../components/Brand";
@@ -37,7 +37,9 @@ import {
   copyText,
   cx,
   easings,
+  springs,
   toast,
+  usePresence,
 } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
 import { isSpeechModel } from "../lib/capabilities";
@@ -301,7 +303,7 @@ export function ModelsPage() {
                       <span>{t("models.all")}</span>
                       <span
                         className={cx(
-                          "num font-mono text-[10.5px]",
+                          "num font-mono text-[10.5px] transition-colors duration-150",
                           scope === "all" ? "text-accent" : "text-ink3",
                         )}
                       >
@@ -324,7 +326,7 @@ export function ModelsPage() {
                         {engine.installed ? (
                           <span
                             className={cx(
-                              "num font-mono text-[10.5px]",
+                              "num font-mono text-[10.5px] transition-colors duration-150",
                               active ? "text-accent" : "text-ink3",
                             )}
                           >
@@ -333,6 +335,7 @@ export function ModelsPage() {
                         ) : (
                           <span className="text-[10px] text-ink3">{t("models.notInstalled")}</span>
                         )}
+                        {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
                         {running ? (
                           <span
                             className="h-1.5 w-1.5 rounded-full"
@@ -348,17 +351,42 @@ export function ModelsPage() {
             />
           </nav>
           <div className="flex shrink-0 items-center gap-2">
+            {/* 下载中心按钮随任务到达/清空挂载卸载（轮询）：纯位移入场、无 exit；
+                内部 spinner/图标与任务数同为轮询驱动，keyed 重挂载 + 位移入场。 */}
             {downloads.length ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                icon={wholeDownloading ? undefined : "download"}
-                onClick={() => setDownloadsOpen(true)}
+              <motion.div
+                initial={{ y: 6 }}
+                animate={{ y: 0 }}
+                transition={springs.snappy}
+                className="inline-flex"
               >
-                {wholeDownloading ? <Spinner size={11} /> : null}
-                {t("models.downloadCenter")}
-                {activeTasks.length ? ` ${activeTasks.length}` : ""}
-              </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setDownloadsOpen(true)}
+                >
+                  <motion.span
+                    key={wholeDownloading ? "downloadSpinner" : "downloadIcon"}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="inline-flex items-center justify-center"
+                  >
+                    {wholeDownloading ? <Spinner size={11} /> : <Icon name="download" size={13.5} />}
+                  </motion.span>
+                  {t("models.downloadCenter")}
+                  {activeTasks.length ? (
+                    <motion.span
+                      key="taskCount"
+                      initial={{ y: 3 }}
+                      animate={{ y: 0 }}
+                      transition={springs.snappy}
+                    >
+                      {` ${activeTasks.length}`}
+                    </motion.span>
+                  ) : null}
+                </Button>
+              </motion.div>
             ) : null}
             <Button size="sm" variant="primary" icon="download" onClick={() => setHubOpen(true)}>
               {t("models.modelHub")}
@@ -411,76 +439,104 @@ export function ModelsPage() {
                   })),
                 ]}
               />
-              {filteredPairs.length !== pairs.length ? (
-                <span className="ml-auto num font-mono text-[11px] text-ink3">
-                  {filteredPairs.length} / {pairs.length}
-                </span>
-              ) : null}
+              <AnimatePresence>
+                {filteredPairs.length !== pairs.length ? (
+                  <motion.span
+                    key="hitCount"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.15, ease: easings.smooth }}
+                    className="ml-auto num font-mono text-[11px] text-ink3"
+                  >
+                    {filteredPairs.length} / {pairs.length}
+                  </motion.span>
+                ) : null}
+              </AnimatePresence>
             </div>
 
             {/* Library */}
             <div className="mt-3">
-              {groups.length === 0 ? (
-                <div className="py-10 text-center text-[11.5px] text-ink3">
-                  {pairs.length === 0
-                    ? t("models.engineNoWeights")
-                    : t("models.noMatchModels")}
-                </div>
-              ) : (
-                groups.map((group) => (
-                  <div key={group.engine.id}>
-                    {scope === "all" ? (
-                      <div className="flex items-center gap-1.5 border-b border-line py-2 text-[10.5px] font-medium text-ink3">
-                        <EngineMark
-                          engine={group.engine.id}
-                          accent={group.engine.accent}
-                          size={12}
-                        />
-                        <span className="text-ink2">{group.engine.name}</span>
-                        <span className="num font-mono">{group.rows.length}</span>
-                        {group.engine.runtime.state !== "stopped" &&
-                        group.engine.runtime.state !== "failed" ? (
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{
-                              backgroundColor:
-                                group.engine.runtime.state === "ready"
-                                  ? "var(--good)"
-                                  : "var(--warn)",
-                            }}
+              <AnimatePresence mode="popLayout" initial={false}>
+                {groups.length === 0 ? (
+                  <motion.div
+                    key="noGroups"
+                    // 入场不用 opacity：groups 清零可由引擎卸载等轮询触发
+                    //（窗口隐藏时透明度动画冻结在首帧）。
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.16, ease: easings.smooth }}
+                    className="py-10 text-center text-[11.5px] text-ink3"
+                  >
+                    {pairs.length === 0
+                      ? t("models.engineNoWeights")
+                      : t("models.noMatchModels")}
+                  </motion.div>
+                ) : (
+                  groups.map((group) => (
+                    <motion.div
+                      key={group.engine.id}
+                      layout
+                      exit={{ opacity: 0, transition: { duration: 0.16, ease: easings.exit } }}
+                      transition={springs.smooth}
+                    >
+                      {scope === "all" ? (
+                        <div className="flex items-center gap-1.5 border-b border-line py-2 text-[10.5px] font-medium text-ink3">
+                          <EngineMark
+                            engine={group.engine.id}
+                            accent={group.engine.accent}
+                            size={12}
                           />
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {group.rows.map((pair, index) => {
-                      const key = keyOf(pair.engine.id, pair.model.id);
-                      const current =
-                        selectedEngineId === pair.engine.id &&
-                        (pair.engine.runtime.model === pair.model.id ||
-                          pair.engine.lastModel === pair.model.id);
-                      return (
-                        <ModelRowView
-                          key={key}
-                          pair={pair}
-                          index={index}
-                          allEngines={scope === "all"}
-                          current={current}
-                          busy={busy === `use:${pair.engine.id}:${pair.model.id}`}
-                          onUse={() => void useModel(pair.engine, pair.model)}
-                          onReveal={() => void api.revealPath(pair.model.path)}
-                          onDelete={() => setDeleteTarget(pair)}
-                          onSettings={() => setSettingsTarget(pair)}
-                          onDraft={
-                            pair.engine.id === "splash"
-                              ? () => setDraftTarget(pair)
-                              : undefined
-                          }
-                        />
-                      );
-                    })}
-                  </div>
-                ))
-              )}
+                          <span className="text-ink2">{group.engine.name}</span>
+                          <span className="num font-mono">{group.rows.length}</span>
+                          {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
+                          {group.engine.runtime.state !== "stopped" &&
+                          group.engine.runtime.state !== "failed" ? (
+                            <span
+                              className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+                              style={{
+                                backgroundColor:
+                                  group.engine.runtime.state === "ready"
+                                    ? "var(--good)"
+                                    : "var(--warn)",
+                              }}
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <AnimatePresence mode="popLayout">
+                        {group.rows.map((pair, index) => {
+                          const key = keyOf(pair.engine.id, pair.model.id);
+                          const current =
+                            selectedEngineId === pair.engine.id &&
+                            (pair.engine.runtime.model === pair.model.id ||
+                              pair.engine.lastModel === pair.model.id);
+                          return (
+                            <ModelRowView
+                              key={key}
+                              pair={pair}
+                              index={index}
+                              allEngines={scope === "all"}
+                              current={current}
+                              busy={busy === `use:${pair.engine.id}:${pair.model.id}`}
+                              onUse={() => void useModel(pair.engine, pair.model)}
+                              onReveal={() => void api.revealPath(pair.model.path)}
+                              onDelete={() => setDeleteTarget(pair)}
+                              onSettings={() => setSettingsTarget(pair)}
+                              onDraft={
+                                pair.engine.id === "splash"
+                                  ? () => setDraftTarget(pair)
+                                  : undefined
+                              }
+                            />
+                          );
+                        })}
+                      </AnimatePresence>
+                    </motion.div>
+                  ))
+                )}
+              </AnimatePresence>
             </div>
           </section>
         )}
@@ -678,6 +734,10 @@ function ModelRowView({
     top: number;
     right: number;
   } | null>(null);
+  // 菜单退场走 CSS 类 animate-popover-out：fill-mode 为 both 的入场动画会覆盖
+  // motion 写在同一元素上的内联 exit 样式，所以这里用库的 presence hook 而不是
+  // AnimatePresence。
+  const menuPresence = usePresence(menuOpen, 150);
   const menuButtonRef = useRef<HTMLDivElement>(null);
 
   // 行处于滚动容器内，绝对定位的子元素会被裁剪，更多菜单必须 teleport 到
@@ -704,12 +764,17 @@ function ModelRowView({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      layout
+      // 入场不用 opacity：下载完成→snapshot 刷新可使新行在窗口隐藏时挂载
+      //（WKWebView 透明度动画冻结在首帧＝空白行，同 Chat 消息入场教训）。
+      initial={{ y: 8 }}
+      animate={{ y: 0 }}
+      exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.16, ease: easings.exit } }}
       transition={{
         delay: Math.min(index, 10) * 0.034,
         duration: 0.28,
         ease: easings.smooth,
+        layout: { duration: 0.3, ease: easings.smooth },
       }}
       className="group relative flex w-full items-center gap-3 border-b border-line/65 px-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-well/45"
     >
@@ -746,35 +811,89 @@ function ModelRowView({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
+        {/* 状态徽标五分支与主操作按钮随引擎运行态（轮询）互斥切换：keyed 重挂载 +
+            纯位移入场、无 exit；冻结的位移只是偏移几像素，仍可见。 */}
         {current && loaded ? (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2">
+          <motion.span
+            key="inUse"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
+          >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
             {t("models.inUse")}
-          </span>
+          </motion.span>
         ) : speech ? (
-          <Pill className="h-[20px] px-1.5 text-[9.5px]">{t("models.speechModelPill")}</Pill>
+          <motion.span
+            key="speech"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center"
+          >
+            <Pill className="h-[20px] px-1.5 text-[9.5px]">{t("models.speechModelPill")}</Pill>
+          </motion.span>
         ) : imageDefault ? (
-          <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
-            {t("models.imageDefaultTag")}
-          </Pill>
+          <motion.span
+            key="imageDefault"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center"
+          >
+            <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
+              {t("models.imageDefaultTag")}
+            </Pill>
+          </motion.span>
         ) : loaded ? (
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2">
+          <motion.span
+            key="loaded"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
+          >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
             {t("models.loaded")}
-          </span>
+          </motion.span>
         ) : lastUsed ? (
-          <span className="text-[9.5px] text-ink3">{t("models.lastUsed")}</span>
+          <motion.span
+            key="lastUsed"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="text-[9.5px] text-ink3"
+          >
+            {t("models.lastUsed")}
+          </motion.span>
         ) : null}
         {speech ? null : model.capabilities.includes("image") ? (
           imageDefault ? null : (
-            <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
-              {t("models.setAsImageModel")}
-            </Button>
+            <motion.span
+              key="setImage"
+              initial={{ y: 3 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="inline-flex"
+            >
+              <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
+                {t("models.setAsImageModel")}
+              </Button>
+            </motion.span>
           )
         ) : loaded ? null : (
-          <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
-            {t("models.useAction")}
-          </Button>
+          <motion.span
+            key="use"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex"
+          >
+            <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
+              {t("models.useAction")}
+            </Button>
+          </motion.span>
         )}
         <IconButton
           size="iconMd"
@@ -809,15 +928,25 @@ function ModelRowView({
               setMenuOpen((value) => !value);
             }}
           />
-          {menuOpen && menuAnchor
+          {menuPresence.mounted && menuAnchor
             ? createPortal(
                 <>
                   <div
-                    className="fixed inset-0 z-[70]"
+                    className={cx(
+                      "fixed inset-0 z-[70] transition-opacity duration-150",
+                      menuPresence.state === "closing"
+                        ? "pointer-events-none opacity-0"
+                        : "opacity-100",
+                    )}
                     onMouseDown={() => setMenuOpen(false)}
                   />
                   <div
-                    className="glass-panel animate-popover-in fixed z-[71] w-[190px] overflow-hidden rounded-[12px] p-1"
+                    className={cx(
+                      "glass-panel fixed z-[71] w-[190px] overflow-hidden rounded-[12px] p-1",
+                      menuPresence.state === "closing"
+                        ? "animate-popover-out pointer-events-none"
+                        : "animate-popover-in",
+                    )}
                     style={{ top: menuAnchor.top, right: menuAnchor.right }}
                   >
                     <MenuItem
@@ -1085,6 +1214,20 @@ function ModelSettingsModal({
     onClose();
   };
 
+  // 弹窗主体随加载/保存/引擎状态在五种形态间切换，用一个带 key 的容器交叉淡入，
+  // 避免硬切。
+  const bodyForm = omlxIdle
+    ? "idle"
+    : loading
+      ? "loading"
+      : error
+        ? "error"
+        : isOmlx && omlx
+          ? "omlx"
+          : fields && engine
+            ? "fields"
+            : "empty";
+
   return (
     <Modal
       open={Boolean(target)}
@@ -1101,12 +1244,21 @@ function ModelSettingsModal({
                 <span className="truncate">{engine.name}</span>
               </>
             ) : null}
-            {dirty ? (
-              <>
-                <span className="text-ink3/50">·</span>
-                <span className="text-accent">{t("models.unsaved")}</span>
-              </>
-            ) : null}
+            <AnimatePresence>
+              {dirty ? (
+                <motion.span
+                  key="unsaved"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={springs.snappy}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  <span className="text-ink3/50">·</span>
+                  <span className="text-accent">{t("models.unsaved")}</span>
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
           </span>
           <Button variant="ghost" onClick={close}>
             {t("models.close")}
@@ -1147,134 +1299,143 @@ function ModelSettingsModal({
           onChange={(next) => setAliasDraft(next)}
         />
 
-        {omlxIdle ? (
-          <SettingsNote>
-            {t("models.omlxIdleNote", {
-              where: t("models.omlxIdleWhereOmlx"),
-            })}
-          </SettingsNote>
-        ) : loading ? (
-          <div className="flex h-[140px] items-center justify-center text-[11px] text-ink3">
-            <Spinner size={12} />
-            <span className="ml-2">{t("models.loadingSettings")}</span>
-          </div>
-        ) : error ? (
-          <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] leading-4 text-bad">
-            {error}
-          </div>
-        ) : isOmlx && omlx ? (
-          <div className="space-y-4">
-            <SettingsNote>
-              {t("models.omlxSettingsNote")}
-            </SettingsNote>
+        {/* 主体形态随加载/引擎状态（轮询）切换，模态打开期间窗口可能隐藏：
+            keyed 重挂载 + 位移入场、无 exit。 */}
+          <motion.div
+            key={bodyForm}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            {omlxIdle ? (
+              <SettingsNote>
+                {t("models.omlxIdleNote", {
+                  where: t("models.omlxIdleWhereOmlx"),
+                })}
+              </SettingsNote>
+            ) : loading ? (
+              <div className="flex h-[140px] items-center justify-center text-[11px] text-ink3">
+                <Spinner size={12} />
+                <span className="ml-2">{t("models.loadingSettings")}</span>
+              </div>
+            ) : error ? (
+              <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] leading-4 text-bad">
+                {error}
+              </div>
+            ) : isOmlx && omlx ? (
+              <div className="space-y-4">
+                <SettingsNote>
+                  {t("models.omlxSettingsNote")}
+                </SettingsNote>
 
-            <SettingGroup title={t("models.basicSettings")}>
-              <SettingNumber
-                label={t("models.contextWindow")}
-                hint={
-                  omlx.contextLength
-                    ? t("models.contextHintNative", { length: omlx.contextLength })
-                    : t("models.contextHintFollow")
-                }
-                value={value("max_context_window")}
-                placeholder={t("models.followModel")}
-                onChange={(next) =>
-                  setDraft((patch) => ({ ...patch, max_context_window: next }))
-                }
-              />
-              <SettingSwitch
-                label={t("models.trustRemoteCode")}
-                detail={t("models.trustRemoteCodeDetail")}
-                value={value("trust_remote_code")}
-                defaultValue={current["trust_remote_code"]}
-                onChange={(next) =>
-                  setDraft((patch) => ({ ...patch, trust_remote_code: next }))
-                }
-              />
-            </SettingGroup>
-
-            {/* Sampling defaults are deliberately absent. oMLX resolves them as
-                request > model > global, and MIMI's gateway sends all six on
-                every request (chat.rs and gateway.rs), so a per-model value here
-                could never win. See docs/model-settings.md. */}
-            <SettingGroup
-              title={t("models.thinking")}
-              detail={
-                omlx.reasoningEfforts.length
-                  ? t("models.thinkingSupported", { efforts: omlx.reasoningEfforts.join(" / ") })
-                  : undefined
-              }
-            >
-              <SettingSwitch
-                label={t("models.enableThinking")}
-                detail={
-                  omlx.thinkingDefault == null
-                    ? undefined
-                    : omlx.thinkingDefault
-                      ? t("models.thinkingDefaultOnHint")
-                      : t("models.thinkingDefaultOffHint")
-                }
-                value={value("enable_thinking")}
-                defaultValue={omlx.thinkingDefault}
-                onChange={(next) =>
-                  setDraft((patch) => ({ ...patch, enable_thinking: next }))
-                }
-              />
-              <SettingNumber
-                label={t("models.thinkingBudget")}
-                hint={t("models.thinkingBudgetHint")}
-                value={value("thinking_budget_tokens")}
-                placeholder={t("models.unlimited")}
-                onChange={(next) =>
-                  setDraft((patch) => ({ ...patch, thinking_budget_tokens: next }))
-                }
-              />
-              {/* oMLX only reads the budget when this is on, so setting a number
-                  alone would be a field that changes nothing. */}
-              <SettingSwitch
-                label={t("models.enableThinkingBudget")}
-                detail={t("models.thinkingBudgetDetail")}
-                value={value("thinking_budget_enabled")}
-                defaultValue={current["thinking_budget_enabled"]}
-                onChange={(next) =>
-                  setDraft((patch) => ({ ...patch, thinking_budget_enabled: next }))
-                }
-              />
-            </SettingGroup>
-          </div>
-        ) : fields && engine ? (
-          <div className="space-y-3">
-            <SettingsNote>
-              {engine.id === "mlx-serve"
-                ? t("models.settingsNoteServe")
-                : t("models.settingsNoteEngines")}
-            </SettingsNote>
-            <SettingGroup title={t("models.launchArgs")}>
-              {fields.map((field) =>
-                // An engine with no argument for a setting shows it greyed out and
-                // says why, rather than hiding it: the user can see the capability
-                // exists and what it lacks. Same rule oMLX's own UI follows.
-                field.flag === null ? (
-                  <div key={field.key} className="py-2 opacity-45">
-                    <div className="text-[12px] font-medium text-ink2">{field.title}</div>
-                    <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">
-                      {t("models.noLaunchArg", { engine: engine.name })}
-                    </div>
-                  </div>
-                ) : (
-                  <EngineSettingField
-                    key={field.key}
-                    field={field}
-                    value={value(field.key)}
+                <SettingGroup title={t("models.basicSettings")}>
+                  <SettingNumber
+                    label={t("models.contextWindow")}
+                    hint={
+                      omlx.contextLength
+                        ? t("models.contextHintNative", { length: omlx.contextLength })
+                        : t("models.contextHintFollow")
+                    }
+                    value={value("max_context_window")}
+                    placeholder={t("models.followModel")}
                     onChange={(next) =>
-                      setDraft((patch) => ({ ...patch, [field.key]: next }))
+                      setDraft((patch) => ({ ...patch, max_context_window: next }))
                     }
                   />
-                ),
-              )}
-            </SettingGroup>
-          </div>
-        ) : null}
+                  <SettingSwitch
+                    label={t("models.trustRemoteCode")}
+                    detail={t("models.trustRemoteCodeDetail")}
+                    value={value("trust_remote_code")}
+                    defaultValue={current["trust_remote_code"]}
+                    onChange={(next) =>
+                      setDraft((patch) => ({ ...patch, trust_remote_code: next }))
+                    }
+                  />
+                </SettingGroup>
+
+                {/* Sampling defaults are deliberately absent. oMLX resolves them as
+                    request > model > global, and MIMI's gateway sends all six on
+                    every request (chat.rs and gateway.rs), so a per-model value here
+                    could never win. See docs/model-settings.md. */}
+                <SettingGroup
+                  title={t("models.thinking")}
+                  detail={
+                    omlx.reasoningEfforts.length
+                      ? t("models.thinkingSupported", { efforts: omlx.reasoningEfforts.join(" / ") })
+                      : undefined
+                  }
+                >
+                  <SettingSwitch
+                    label={t("models.enableThinking")}
+                    detail={
+                      omlx.thinkingDefault == null
+                        ? undefined
+                        : omlx.thinkingDefault
+                          ? t("models.thinkingDefaultOnHint")
+                          : t("models.thinkingDefaultOffHint")
+                    }
+                    value={value("enable_thinking")}
+                    defaultValue={omlx.thinkingDefault}
+                    onChange={(next) =>
+                      setDraft((patch) => ({ ...patch, enable_thinking: next }))
+                    }
+                  />
+                  <SettingNumber
+                    label={t("models.thinkingBudget")}
+                    hint={t("models.thinkingBudgetHint")}
+                    value={value("thinking_budget_tokens")}
+                    placeholder={t("models.unlimited")}
+                    onChange={(next) =>
+                      setDraft((patch) => ({ ...patch, thinking_budget_tokens: next }))
+                    }
+                  />
+                  {/* oMLX only reads the budget when this is on, so setting a number
+                      alone would be a field that changes nothing. */}
+                  <SettingSwitch
+                    label={t("models.enableThinkingBudget")}
+                    detail={t("models.thinkingBudgetDetail")}
+                    value={value("thinking_budget_enabled")}
+                    defaultValue={current["thinking_budget_enabled"]}
+                    onChange={(next) =>
+                      setDraft((patch) => ({ ...patch, thinking_budget_enabled: next }))
+                    }
+                  />
+                </SettingGroup>
+              </div>
+            ) : fields && engine ? (
+              <div className="space-y-3">
+                <SettingsNote>
+                  {engine.id === "mlx-serve"
+                    ? t("models.settingsNoteServe")
+                    : t("models.settingsNoteEngines")}
+                </SettingsNote>
+                <SettingGroup title={t("models.launchArgs")}>
+                  {fields.map((field) =>
+                    // An engine with no argument for a setting shows it greyed out and
+                    // says why, rather than hiding it: the user can see the capability
+                    // exists and what it lacks. Same rule oMLX's own UI follows.
+                    field.flag === null ? (
+                      <div key={field.key} className="py-2 opacity-45">
+                        <div className="text-[12px] font-medium text-ink2">{field.title}</div>
+                        <div className="mt-0.5 text-[10.5px] leading-4 text-ink3">
+                          {t("models.noLaunchArg", { engine: engine.name })}
+                        </div>
+                      </div>
+                    ) : (
+                      <EngineSettingField
+                        key={field.key}
+                        field={field}
+                        value={value(field.key)}
+                        onChange={(next) =>
+                          setDraft((patch) => ({ ...patch, [field.key]: next }))
+                        }
+                      />
+                    ),
+                  )}
+                </SettingGroup>
+              </div>
+            ) : null}
+          </motion.div>
       </div>
     </Modal>
   );
@@ -1587,10 +1748,17 @@ function DownloadTaskCard({
             {t("models.incrementalUpdate")}
           </Pill>
         ) : null}
+        {/* 下载状态 Pill 随任务状态/阶段（轮询）切换：keyed 重挂载 + 位移入场、无 exit。 */}
         {status === null ? null : (
-          <Pill tone={statusTone} className="ml-auto">
-            {status}
-          </Pill>
+          <motion.span
+            key={`${statusTone}:${status}`}
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="ml-auto inline-flex items-center"
+          >
+            <Pill tone={statusTone}>{status}</Pill>
+          </motion.span>
         )}
       </div>
       <div className="mt-1 flex items-center gap-2 text-[10px] text-ink3">
@@ -1604,12 +1772,25 @@ function DownloadTaskCard({
         {task.state === "done" && task.updating && task.total === 0 ? null : (
           <span className="font-mono">{Math.round(fraction * 100)}%</span>
         )}
+        {/* ETA 与按钮组随进度/状态轮询切换：keyed 重挂载 + 位移入场、无 exit。 */}
         {etaSeconds === null ? null : (
-          <span className="font-mono">
+          <motion.span
+            key="eta"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="font-mono"
+          >
             {t("models.etaRemaining", { time: eta(etaSeconds) })}
-          </span>
+          </motion.span>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <motion.span
+          key={active ? "active" : task.state === "paused" ? "paused" : "settled"}
+          initial={{ y: 3 }}
+          animate={{ y: 0 }}
+          transition={springs.snappy}
+          className="ml-auto flex items-center gap-1"
+        >
           {active ? <IconButton icon="pause" label={t("models.pause")} onClick={onPause} /> : null}
           {resumable ? <IconButton icon="play" label={t("models.resume")} onClick={onResume} /> : null}
           {active || task.state === "paused" ? (
@@ -1617,7 +1798,7 @@ function DownloadTaskCard({
           ) : (
             <IconButton icon="trash" label={t("models.clearRecord")} onClick={onRemove} />
           )}
-        </div>
+        </motion.span>
       </div>
       {/* Bar and error slot stay mounted in every state: dropping the bar on
           "done" or popping an error line on "failed" resizes this card and
@@ -1700,6 +1881,17 @@ function DraftBindingModal({
   };
 
   const dflashOff = target?.engine.tuning.dflash === false;
+  // 加载、错误与两种选项形态在同一个槽位里切换，用一个带 key 的容器交叉淡入，
+  // 避免硬切。
+  const bodyForm = loading
+    ? "loading"
+    : error
+      ? "error"
+      : options
+        ? options.editable
+          ? "editable"
+          : "readonly"
+        : "empty";
   return (
     <Modal
       open={Boolean(target)}
@@ -1731,82 +1923,100 @@ function DraftBindingModal({
           </div>
         </div>
 
-        {dflashOff ? (
-          <div className="flex gap-2 rounded-[9px] border border-warn/30 bg-warn/5 px-3 py-2 text-[10.5px] leading-4 text-ink2">
-            <Icon name="warning" size={13} className="mt-0.5 shrink-0 text-warn" />
-            {t("models.dflashOffNote")}
-          </div>
-        ) : null}
+        <AnimatePresence>
+          {dflashOff ? (
+            <motion.div
+              key="dflashOff"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={springs.snappy}
+              className="flex gap-2 rounded-[9px] border border-warn/30 bg-warn/5 px-3 py-2 text-[10.5px] leading-4 text-ink2"
+            >
+              <Icon name="warning" size={13} className="mt-0.5 shrink-0 text-warn" />
+              {t("models.dflashOffNote")}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
-        {loading ? (
-          <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
-            <Spinner size={12} />
-            <span className="ml-2">{t("models.findingDraftHeads")}</span>
-          </div>
-        ) : error ? (
-          <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] text-bad">
-            {error}
-          </div>
-        ) : options ? (
-          options.editable ? (
-            <div className="space-y-3">
-              {options.note ? (
-                <div className="flex gap-2 rounded-[9px] border border-line bg-well/40 px-3 py-2 text-[10px] leading-4 text-ink2">
-                  <Icon name="info" size={12} className="mt-0.5 shrink-0 text-ink3" />
-                  {options.note}
-                </div>
-              ) : null}
-              <div className="space-y-1">
-                <DraftChoiceRow
-                  selected={choice === "auto"}
-                  title={t("models.auto")}
-                  detail={
-                    options.automatic
-                      ? `${options.automatic.label} · ${options.automatic.path}`
-                      : t("models.noDraftHeadsDetail")
-                  }
-                  onClick={() => setChoice("auto")}
-                />
-                <DraftChoiceRow
-                  selected={choice === "off"}
-                  title={t("models.noDraftHead")}
-                  detail={t("models.noDraftHeadDetail")}
-                  onClick={() => setChoice("off")}
-                />
+        {/* 主体形态随加载/错误/选项（打开时加载、引擎状态轮询）切换，模态打开
+            期间窗口可能隐藏：keyed 重挂载 + 位移入场、无 exit。 */}
+          <motion.div
+            key={bodyForm}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            {loading ? (
+              <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
+                <Spinner size={12} />
+                <span className="ml-2">{t("models.findingDraftHeads")}</span>
               </div>
-              {options.options.length > 0 ? (
-                <div>
-                  <div className="mb-1.5 text-[10.5px] font-semibold text-ink">
-                    {t("models.otherDraftHeads")}
+            ) : error ? (
+              <div className="rounded-[9px] border border-bad/30 px-3 py-2 text-[10.5px] text-bad">
+                {error}
+              </div>
+            ) : options ? (
+              options.editable ? (
+                <div className="space-y-3">
+                  {options.note ? (
+                    <div className="flex gap-2 rounded-[9px] border border-line bg-well/40 px-3 py-2 text-[10px] leading-4 text-ink2">
+                      <Icon name="info" size={12} className="mt-0.5 shrink-0 text-ink3" />
+                      {options.note}
+                    </div>
+                  ) : null}
+                  <div className="space-y-1">
+                    <DraftChoiceRow
+                      selected={choice === "auto"}
+                      title={t("models.auto")}
+                      detail={
+                        options.automatic
+                          ? `${options.automatic.label} · ${options.automatic.path}`
+                          : t("models.noDraftHeadsDetail")
+                      }
+                      onClick={() => setChoice("auto")}
+                    />
+                    <DraftChoiceRow
+                      selected={choice === "off"}
+                      title={t("models.noDraftHead")}
+                      detail={t("models.noDraftHeadDetail")}
+                      onClick={() => setChoice("off")}
+                    />
                   </div>
-                  <div className="max-h-[220px] space-y-1 overflow-y-auto overflow-x-hidden pr-1">
-                    {options.options.map((option) => (
-                      <DraftChoiceRow
-                        key={option.id}
-                        selected={choice === option.path}
-                        title={option.label}
-                        detail={`${option.path} · ${bytes(option.bytes)}`}
-                        onClick={() => setChoice(option.path)}
-                      />
-                    ))}
-                  </div>
+                  {options.options.length > 0 ? (
+                    <div>
+                      <div className="mb-1.5 text-[10.5px] font-semibold text-ink">
+                        {t("models.otherDraftHeads")}
+                      </div>
+                      <div className="max-h-[220px] space-y-1 overflow-y-auto overflow-x-hidden pr-1">
+                        {options.options.map((option) => (
+                          <DraftChoiceRow
+                            key={option.id}
+                            selected={choice === option.path}
+                            title={option.label}
+                            detail={`${option.path} · ${bytes(option.bytes)}`}
+                            onClick={() => setChoice(option.path)}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                  <p className="text-[10px] leading-4 text-ink3">
+                    {t("models.draftBindingNote")}
+                  </p>
                 </div>
-              ) : null}
-              <p className="text-[10px] leading-4 text-ink3">
-                {t("models.draftBindingNote")}
-              </p>
-            </div>
-          ) : (
-            <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] leading-5 text-ink3">
-              {options.note ?? t("models.draftNotBindable")}
-              {options.automatic ? (
-                <div className="mt-2 select-text break-all rounded-md bg-well px-2 py-1.5 font-mono text-[9.5px] text-ink2">
-                  {t("models.autoPrefix", { path: options.automatic.path })}
+              ) : (
+                <div className="rounded-[9px] border border-line px-3 py-3 text-[10.5px] leading-5 text-ink3">
+                  {options.note ?? t("models.draftNotBindable")}
+                  {options.automatic ? (
+                    <div className="mt-2 select-text break-all rounded-md bg-well px-2 py-1.5 font-mono text-[9.5px] text-ink2">
+                      {t("models.autoPrefix", { path: options.automatic.path })}
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          )
-        ) : null}
+              )
+            ) : null}
+          </motion.div>
       </div>
     </Modal>
   );
@@ -1828,7 +2038,7 @@ function DraftChoiceRow({
       type="button"
       onClick={onClick}
       className={cx(
-        "flex w-full items-start gap-2.5 rounded-[9px] border px-3 py-2.5 text-left",
+        "flex w-full items-start gap-2.5 rounded-[9px] border px-3 py-2.5 text-left transition-colors duration-150",
         selected
           ? "border-accent-line bg-accent-soft"
           : "border-line hover:border-line-strong",
@@ -1836,11 +2046,24 @@ function DraftChoiceRow({
     >
       <span
         className={cx(
-          "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+          "mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
           selected ? "border-accent bg-accent text-on-accent" : "border-line-strong",
         )}
       >
-        {selected ? <Icon name="check" size={8} /> : null}
+        <AnimatePresence>
+          {selected ? (
+            <motion.span
+              key="check"
+              initial={{ opacity: 0, scale: 0.5 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.5 }}
+              transition={springs.snappy}
+              className="inline-flex items-center justify-center"
+            >
+              <Icon name="check" size={8} />
+            </motion.span>
+          ) : null}
+        </AnimatePresence>
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[11.5px] font-medium text-ink">{title}</span>
@@ -1978,50 +2201,79 @@ function CustomDownloadModal({
             label={t("models.sharedDownload")}
           />
         </div>
-        {shared ? (
-          <Field label={t("models.grantEngines")}>
-            <div className="flex flex-wrap gap-1.5">
-              {engines.map((row) => {
-                const selected = sharedTargets.includes(row.id);
-                return (
-                  <button
-                    key={row.id}
-                    type="button"
-                    onClick={() =>
-                      setSharedTargets((current) =>
-                        current.includes(row.id)
-                          ? current.filter((id) => id !== row.id)
-                          : [...current, row.id],
-                      )
-                    }
-                    className={cx(
-                      "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
-                      selected
-                        ? "border-accent-line bg-accent-soft text-ink"
-                        : "border-line text-ink2 hover:border-line-strong",
-                    )}
-                  >
-                    <EngineMark engine={row.id} accent={row.accent} size={16} />
-                    {row.name}
-                    {selected ? (
-                      <Icon name="check" size={10} className="text-accent" />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </Field>
-        ) : (
-          <Field label={t("models.downloadToEngine")}>
-            <Segmented
-              value={engine}
-              onChange={setEngine}
-              options={engines
-                .filter((row) => source !== "modelScope" || row.id !== "splash")
-                .map((row) => ({ value: row.id, label: row.name }))}
-            />
-          </Field>
-        )}
+        <AnimatePresence mode="wait" initial={false}>
+          {shared ? (
+            <motion.div
+              key="grantEngines"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: easings.smooth }}
+            >
+              <Field label={t("models.grantEngines")}>
+                <div className="flex flex-wrap gap-1.5">
+                  {engines.map((row) => {
+                    const selected = sharedTargets.includes(row.id);
+                    return (
+                      <button
+                        key={row.id}
+                        type="button"
+                        onClick={() =>
+                          setSharedTargets((current) =>
+                            current.includes(row.id)
+                              ? current.filter((id) => id !== row.id)
+                              : [...current, row.id],
+                          )
+                        }
+                        className={cx(
+                          "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors duration-150",
+                          selected
+                            ? "border-accent-line bg-accent-soft text-ink"
+                            : "border-line text-ink2 hover:border-line-strong",
+                        )}
+                      >
+                        <EngineMark engine={row.id} accent={row.accent} size={16} />
+                        {row.name}
+                        <AnimatePresence>
+                          {selected ? (
+                            <motion.span
+                              key="check"
+                              initial={{ opacity: 0, scale: 0.5 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={{ opacity: 0, scale: 0.5 }}
+                              transition={springs.snappy}
+                              className="inline-flex items-center"
+                            >
+                              <Icon name="check" size={10} className="text-accent" />
+                            </motion.span>
+                          ) : null}
+                        </AnimatePresence>
+                      </button>
+                    );
+                  })}
+                </div>
+              </Field>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="downloadToEngine"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16, ease: easings.smooth }}
+            >
+              <Field label={t("models.downloadToEngine")}>
+                <Segmented
+                  value={engine}
+                  onChange={setEngine}
+                  options={engines
+                    .filter((row) => source !== "modelScope" || row.id !== "splash")
+                    .map((row) => ({ value: row.id, label: row.name }))}
+                />
+              </Field>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <Field
           label={source === "modelScope" ? t("models.modelScopeRepo") : t("models.hfRepo")}
           hint={valid || !repo ? "owner/name" : t("models.repoFormatHint")}
@@ -2044,13 +2296,22 @@ function CustomDownloadModal({
             onChange={(event) => setVariant(event.target.value)}
           />
         </Field>
-        <p className="text-[10.5px] leading-4 text-ink3">
-          {shared
-            ? t("models.noteShared")
-            : source === "modelScope"
-              ? t("models.noteModelScope")
-              : t("models.noteEngine")}
-        </p>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.p
+            key={shared ? "shared" : source === "modelScope" ? "scope" : "engine"}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.15, ease: easings.smooth }}
+            className="text-[10.5px] leading-4 text-ink3"
+          >
+            {shared
+              ? t("models.noteShared")
+              : source === "modelScope"
+                ? t("models.noteModelScope")
+                : t("models.noteEngine")}
+          </motion.p>
+        </AnimatePresence>
       </div>
     </Modal>
   );

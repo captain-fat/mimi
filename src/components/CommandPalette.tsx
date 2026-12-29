@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { motion } from "motion/react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -358,7 +359,18 @@ export function CommandPalette() {
       footer={
         <>
           <span>{t("palette.footerHint")}</span>
-          <span className="num">{t("palette.resultCount", { count: filteredCount })}</span>
+          <span className="num">
+            {/* 计数随击键变化：key 变化即重挂载淡入；不堆叠退场，避免快速
+                输入时计数滞后于按键。 */}
+            <motion.span
+              key={filteredCount}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.15, ease: "easeOut" }}
+            >
+              {t("palette.resultCount", { count: filteredCount })}
+            </motion.span>
+          </span>
         </>
       }
     />
