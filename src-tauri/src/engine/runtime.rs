@@ -93,6 +93,10 @@ impl LiveCache {
         let mut map = self.stamp.lock();
         map.insert(slot.to_string(), (Instant::now(), throughput));
     }
+
+    fn clear(&self, slot: &str) {
+        self.stamp.lock().remove(slot);
+    }
 }
 
 /// Turns the engine's cumulative per-request `generated_tokens` counters into a
@@ -176,6 +180,94 @@ impl DecodeRateTracker {
             return None;
         }
         Some(delta as f64 / span)
+    }
+
+    fn clear(&self, slot: &str) {
+        self.slots.lock().remove(slot);
+    }
+}
+
+fn rate_from_delta(tokens: u64, wall_ms: f64) -> Option<f64> {
+    if tokens == 0 || !wall_ms.is_finite() || wall_ms < 1e-3 {
+        return None;
+    }
+    let rate = tokens as f64 / (wall_ms / 1000.0);
+    (rate.is_finite() && rate > 0.0).then_some(rate)
+}
+
+struct PrefillRateHistory {
+    tokens: u64,
+    wall_ms: f64,
+    last_rate: Option<f64>,
+}
+
+/// Derives per-batch prefill rates from Splash 1.9.2+ cumulative counters
+/// (`metrics.prefill_input_tokens` and `metrics.prefill_wall_ms`). Upstream
+/// removed `metrics.current_prefill_batch`, leaving only lifetime totals and
+/// lifetime averages; differencing consecutive samples recovers the most recent
+/// batch rate while preserving the last measurement between batches and after
+/// decode starts.
+#[derive(Default)]
+struct PrefillRateTracker {
+    slots: Mutex<HashMap<String, PrefillRateHistory>>,
+}
+
+impl PrefillRateTracker {
+    fn clear(&self, slot: &str) {
+        self.slots.lock().remove(slot);
+    }
+
+    fn observe(
+        &self,
+        slot: &str,
+        tokens: u64,
+        wall_ms: f64,
+        fallback_avg: Option<f64>,
+    ) -> Option<f64> {
+        let mut slots = self.slots.lock();
+        if !wall_ms.is_finite() || wall_ms < 0.0 {
+            return slots
+                .get(slot)
+                .and_then(|history| history.last_rate)
+                .or(fallback_avg);
+        }
+        let Some(history) = slots.get_mut(slot) else {
+            let initial = if tokens > 0 {
+                fallback_avg.or_else(|| rate_from_delta(tokens, wall_ms))
+            } else {
+                None
+            };
+            slots.insert(
+                slot.to_string(),
+                PrefillRateHistory {
+                    tokens,
+                    wall_ms,
+                    last_rate: initial,
+                },
+            );
+            return initial;
+        };
+        if tokens < history.tokens || wall_ms < history.wall_ms {
+            // Engine restarted and its lifetime counters stepped backward.
+            history.tokens = tokens;
+            history.wall_ms = wall_ms;
+            history.last_rate = if tokens > 0 {
+                rate_from_delta(tokens, wall_ms).or(fallback_avg)
+            } else {
+                None
+            };
+            return history.last_rate;
+        }
+        if tokens > history.tokens {
+            let delta_tokens = tokens - history.tokens;
+            let delta_wall_ms = wall_ms - history.wall_ms;
+            history.tokens = tokens;
+            history.wall_ms = wall_ms;
+            if let Some(rate) = rate_from_delta(delta_tokens, delta_wall_ms) {
+                history.last_rate = Some(rate);
+            }
+        }
+        history.last_rate
     }
 }
 
@@ -331,11 +423,18 @@ pub struct RuntimeManager {
     generation: Mutex<u64>,
     live: LiveCache,
     decode_rates: DecodeRateTracker,
+    prefill_rates: PrefillRateTracker,
 }
 
 impl RuntimeManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    fn clear_rate_state(&self, slot: &str) {
+        self.live.clear(slot);
+        self.decode_rates.clear(slot);
+        self.prefill_rates.clear(slot);
     }
 
     /// Engines run in their own process group, so they outlive a MIMI that
@@ -650,7 +749,14 @@ impl RuntimeManager {
         }
         let status = response.json::<Value>().await.ok()?;
         let mut view = EngineRuntimeView::default();
-        ingest_throughput(engine, &manifest.id, &mut view, &status, &self.decode_rates);
+        ingest_throughput(
+            engine,
+            &manifest.id,
+            &mut view,
+            &status,
+            &self.decode_rates,
+            &self.prefill_rates,
+        );
         let rows = engine_request_rows(&manifest.id, &status);
         if !rows.is_empty() {
             state.meter.sync_engine_rows(&manifest.id, &rows);
@@ -938,6 +1044,7 @@ impl RuntimeManager {
                 },
             );
         }
+        self.clear_rate_state(slot);
         write_pid_record(
             &state.paths,
             slot,
@@ -1175,6 +1282,7 @@ impl RuntimeManager {
         let Some(runtime) = self.inner.lock().remove(slot) else {
             return Ok(());
         };
+        self.clear_rate_state(slot);
         let engine = engine_of_slot(slot);
         let pid = runtime.view.pid;
         let port = runtime.view.port;
@@ -1549,6 +1657,7 @@ impl RuntimeManager {
                     runtime.view.error = None;
                 });
                 if let Some(view) = stopped {
+                    self.clear_rate_state(slot);
                     self.emit_view(state, slot, view);
                 }
                 let _ = std::fs::remove_file(state.paths.pid_file(slot));
@@ -1667,6 +1776,7 @@ impl RuntimeManager {
                     &mut runtime.view,
                     status,
                     &self.decode_rates,
+                    &self.prefill_rates,
                 );
                 let rows = engine_request_rows(&runtime.manifest.id, status);
                 if !rows.is_empty() {
@@ -1765,6 +1875,7 @@ fn spawn_reaper(
         };
         let view = runtime.view.clone();
         drop(map);
+        manager.clear_rate_state(&slot);
         state.log_line(
             &engine,
             if code == 0 { "info" } else { "error" },
@@ -1944,6 +2055,7 @@ fn ingest_throughput(
     view: &mut EngineRuntimeView,
     status: &Value,
     rates: &DecodeRateTracker,
+    prefill_rates: &PrefillRateTracker,
 ) {
     match engine {
         "splash" => {
@@ -2000,11 +2112,33 @@ fn ingest_throughput(
             // prefill phase must not carry this request's history forward.
             let live_decode = rates.observe(slot, taken_at, &decode_rows);
             // `current_prefill_batch` is the most recently completed prefill
-            // batch, so it keeps answering "how fast was prefill" after the
-            // request moves on to decode. Only the LIVE reading is gated by
-            // the phase; the last one stays available for the card.
+            // batch on Splash <= 1.9.1. Splash 1.9.2+ removed it and exposes
+            // cumulative `prefill_input_tokens` / `prefill_wall_ms` instead, so
+            // difference those counters to keep the latest batch rate (falling
+            // back to the lifetime average when cumulative fields are absent).
+            // Only the LIVE reading is gated by the phase; the last one stays
+            // available for the card.
+            let avg_prefill = f64_at(
+                status,
+                &[
+                    "metrics.prefill_tokens_per_second",
+                    "prefill_tokens_per_second",
+                ],
+            )
+            .filter(|rate| rate.is_finite() && *rate > 0.0);
             let last_prefill = f64_at(status, &["metrics.current_prefill_batch.tokens_per_second"])
-                .filter(|rate| *rate > 0.0);
+                .filter(|rate| rate.is_finite() && *rate > 0.0)
+                .or_else(|| {
+                    match (
+                        u64_at(status, &["metrics.prefill_input_tokens"]),
+                        f64_at(status, &["metrics.prefill_wall_ms"]),
+                    ) {
+                        (Some(tokens), Some(wall_ms)) => {
+                            prefill_rates.observe(slot, tokens, wall_ms, avg_prefill)
+                        }
+                        _ => avg_prefill,
+                    }
+                });
             let live_prefill = if has_prefill { last_prefill } else { None };
             view.throughput = Some(EngineThroughput {
                 live_decode_tps: live_decode,
@@ -2718,6 +2852,7 @@ mod tests {
             &mut view,
             &splash_status(),
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
 
         // The prompt is 131886 tokens with 54322 taken, so 77564 are owed.
@@ -2753,6 +2888,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("decode throughput");
         // One status sample has no span to divide by. The engine's per-step
@@ -2784,6 +2920,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("splash throughput");
         // No request is prefilling, so the LIVE badge must stay off...
@@ -2820,6 +2957,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("waiting throughput");
         // Owed: 55_700 + 14_000 + (10_000 − 6_000) + 0 (the mask wait has its
@@ -2830,6 +2968,368 @@ mod tests {
         assert_eq!(throughput.live_prefill_tps, None);
         assert_eq!(throughput.last_prefill_tps, Some(2879.1));
         assert_eq!(throughput.live_decode_tps, None);
+    }
+
+    #[test]
+    fn splash_v9_derives_prefill_rate_from_cumulative_counters_and_retains_last() {
+        let decode_rates = DecodeRateTracker::default();
+        let prefill_rates = PrefillRateTracker::default();
+        let mut view = EngineRuntimeView::default();
+
+        // Fresh engine: cumulative counters start at zero.
+        let idle_zero = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 0,
+                "prefill_wall_ms": 0.0,
+                "prefill_tokens_per_second": 0.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &idle_zero,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("splash throughput");
+        assert_eq!(tp.live_prefill_tps, None);
+        assert_eq!(tp.last_prefill_tps, None);
+
+        // First completed prefill batch: 2000 tokens in 500 ms -> 4000 tok/s.
+        let batch_1 = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 1, "phase": "prefill", "prompt_tokens": 6000, "prompt_processed": 2000, "generated_tokens": 0 }
+            ],
+            "metrics": {
+                "prefill_input_tokens": 2000,
+                "prefill_wall_ms": 500.0,
+                "prefill_tokens_per_second": 4000.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &batch_1,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("batch 1 throughput");
+        assert!((tp.live_prefill_tps.unwrap() - 4000.0).abs() < 1e-6);
+        assert!((tp.last_prefill_tps.unwrap() - 4000.0).abs() < 1e-6);
+
+        // Slower long-context batch: +2000 tokens in +1000 ms -> 2000 tok/s
+        // (must report the delta rate, not the 2666.67 lifetime average).
+        let batch_2 = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 1, "phase": "prefill", "prompt_tokens": 6000, "prompt_processed": 4000, "generated_tokens": 0 }
+            ],
+            "metrics": {
+                "prefill_input_tokens": 4000,
+                "prefill_wall_ms": 1500.0,
+                "prefill_tokens_per_second": 2666.67,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &batch_2,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("batch 2 throughput");
+        assert!((tp.live_prefill_tps.unwrap() - 2000.0).abs() < 1e-6);
+        assert!((tp.last_prefill_tps.unwrap() - 2000.0).abs() < 1e-6);
+
+        // Mid-batch poll with unchanged counters retains the previous batch rate.
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &batch_2,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("unchanged throughput");
+        assert!((tp.live_prefill_tps.unwrap() - 2000.0).abs() < 1e-6);
+        assert!((tp.last_prefill_tps.unwrap() - 2000.0).abs() < 1e-6);
+
+        // Transition to decode with the final chunk: +2000 tokens in +800 ms -> 2500 tok/s,
+        // and LIVE turns off immediately.
+        let decoding = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 1, "phase": "decode", "prompt_tokens": 6000, "prompt_processed": 6000, "generated_tokens": 12 }
+            ],
+            "metrics": {
+                "prefill_input_tokens": 6000,
+                "prefill_wall_ms": 2300.0,
+                "prefill_tokens_per_second": 2608.7,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &decoding,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("decode throughput");
+        assert_eq!(tp.live_prefill_tps, None);
+        assert!((tp.last_prefill_tps.unwrap() - 2500.0).abs() < 1e-6);
+
+        // Idle retains the last measured prefill rate without lighting LIVE.
+        let idle_after = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 6000,
+                "prefill_wall_ms": 2300.0,
+                "prefill_tokens_per_second": 2608.7,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &idle_after,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("idle throughput");
+        assert_eq!(tp.live_prefill_tps, None);
+        assert!((tp.last_prefill_tps.unwrap() - 2500.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn splash_v9_seeds_last_prefill_on_first_poll_for_adopted_engine() {
+        let decode_rates = DecodeRateTracker::default();
+        let prefill_rates = PrefillRateTracker::default();
+        let mut view = EngineRuntimeView::default();
+
+        // Adopted Splash 1.9.3 instance already served prior requests.
+        let adopted_idle = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 100_856,
+                "prefill_wall_ms": 30_483.482_29,
+                "prefill_tokens_per_second": 3308.545889,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &adopted_idle,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("adopted throughput");
+        assert_eq!(tp.live_prefill_tps, None);
+        assert!((tp.last_prefill_tps.unwrap() - 3308.545889).abs() < 1e-6);
+
+        // Next prefill batch switches to the delta rate and lights LIVE.
+        let next_batch = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 19, "phase": "prefill", "prompt_tokens": 4096, "prompt_processed": 2048, "generated_tokens": 0 }
+            ],
+            "metrics": {
+                "prefill_input_tokens": 102_904,
+                "prefill_wall_ms": 31_483.482_29,
+                "prefill_tokens_per_second": 3268.5,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &next_batch,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("next batch throughput");
+        assert!((tp.live_prefill_tps.unwrap() - 2048.0).abs() < 1e-6);
+        assert!((tp.last_prefill_tps.unwrap() - 2048.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn splash_v9_prefill_tracker_resets_when_counters_drop_after_restart() {
+        let decode_rates = DecodeRateTracker::default();
+        let prefill_rates = PrefillRateTracker::default();
+        let mut view = EngineRuntimeView::default();
+
+        let before = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 8000,
+                "prefill_wall_ms": 2000.0,
+                "prefill_tokens_per_second": 4000.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &before,
+            &decode_rates,
+            &prefill_rates,
+        );
+        assert!(
+            (view.throughput.as_ref().unwrap().last_prefill_tps.unwrap() - 4000.0).abs() < 1e-6
+        );
+
+        // Counter drops back to zero after restart: old rate is cleared.
+        let restarted_zero = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 0,
+                "prefill_wall_ms": 0.0,
+                "prefill_tokens_per_second": 0.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &restarted_zero,
+            &decode_rates,
+            &prefill_rates,
+        );
+        assert_eq!(view.throughput.as_ref().unwrap().last_prefill_tps, None);
+
+        // Seed again with higher counters, then drop to a non-zero new process baseline.
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &before,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let restarted_nonzero = json!({
+            "schema_version": 9,
+            "active_requests": [],
+            "metrics": {
+                "prefill_input_tokens": 1500,
+                "prefill_wall_ms": 500.0,
+                "prefill_tokens_per_second": 3000.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &restarted_nonzero,
+            &decode_rates,
+            &prefill_rates,
+        );
+        assert!(
+            (view.throughput.as_ref().unwrap().last_prefill_tps.unwrap() - 3000.0).abs() < 1e-6
+        );
+    }
+
+    #[test]
+    fn splash_v9_prefill_tracker_falls_back_to_avg_when_cumulative_counters_absent() {
+        let decode_rates = DecodeRateTracker::default();
+        let prefill_rates = PrefillRateTracker::default();
+        let mut view = EngineRuntimeView::default();
+
+        let prefill_status = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 1, "phase": "prefill", "prompt_tokens": 4000, "prompt_processed": 1000, "generated_tokens": 0 }
+            ],
+            "metrics": {
+                "prefill_tokens_per_second": 3100.5,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &prefill_status,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.as_ref().expect("fallback throughput");
+        assert_eq!(tp.live_prefill_tps, Some(3100.5));
+        assert_eq!(tp.last_prefill_tps, Some(3100.5));
+
+        let decode_status = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 1, "phase": "decode", "prompt_tokens": 4000, "prompt_processed": 4000, "generated_tokens": 10 }
+            ],
+            "metrics": {
+                "prefill_tokens_per_second": 3100.5,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &decode_status,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view
+            .throughput
+            .as_ref()
+            .expect("fallback decode throughput");
+        assert_eq!(tp.live_prefill_tps, None);
+        assert_eq!(tp.last_prefill_tps, Some(3100.5));
+    }
+
+    #[test]
+    fn splash_v9_waiting_rows_never_light_live_prefill_even_with_cumulative_counters() {
+        let decode_rates = DecodeRateTracker::default();
+        let prefill_rates = PrefillRateTracker::default();
+        let mut view = EngineRuntimeView::default();
+
+        let status = json!({
+            "schema_version": 9,
+            "active_requests": [
+                { "id": 7, "phase": "queued", "prompt_tokens": 55_700,
+                  "prompt_processed": 0, "generated_tokens": 0, "max_new_tokens": 200 },
+                { "id": 8, "phase": "waiting_prefix", "prompt_tokens": 14_000,
+                  "prompt_processed": 0, "generated_tokens": 0, "max_new_tokens": 200 },
+                { "id": 10, "phase": "waiting_resources", "prompt_tokens": 10_000,
+                  "prompt_processed": 6_000, "generated_tokens": 0, "max_new_tokens": 200 },
+                { "id": 11, "phase": "waiting_mask", "prompt_tokens": 500,
+                  "prompt_processed": 500, "generated_tokens": 0, "max_new_tokens": 200 },
+                { "id": 9, "phase": "decode", "prompt_tokens": 100,
+                  "prompt_processed": 100, "generated_tokens": 5, "max_new_tokens": 200 }
+            ],
+            "metrics": {
+                "prefill_input_tokens": 10_000,
+                "prefill_wall_ms": 4_000.0,
+                "prefill_tokens_per_second": 2_500.0,
+            },
+        });
+        ingest_throughput(
+            "splash",
+            "splash",
+            &mut view,
+            &status,
+            &decode_rates,
+            &prefill_rates,
+        );
+        let tp = view.throughput.expect("waiting throughput");
+        assert_eq!(tp.pending_prefill_tokens, 73_700);
+        assert_eq!(tp.live_prefill_tps, None);
+        assert!((tp.last_prefill_tps.unwrap() - 2_500.0).abs() < 1e-6);
+        assert_eq!(tp.live_decode_tps, None);
     }
 
     #[test]
@@ -2895,6 +3395,7 @@ mod tests {
             &mut view,
             &json!({ "active_requests": 2 }),
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         assert!(view.throughput.is_none());
     }
@@ -2912,6 +3413,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("mtplx throughput");
         assert_eq!(throughput.live_decode_tps, Some(42.5));
@@ -2957,6 +3459,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("splash throughput");
         // Both rows owe output; the rate comes from counter differences and
@@ -2981,6 +3484,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         let throughput = view.throughput.expect("splash throughput");
         assert_eq!(throughput.pending_output_tokens, None);
@@ -3014,6 +3518,7 @@ mod tests {
             &mut view,
             &status,
             &DecodeRateTracker::default(),
+            &PrefillRateTracker::default(),
         );
         assert!(view.throughput.is_none());
     }
