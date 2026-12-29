@@ -12,7 +12,6 @@ export default {
   configureEngine: "Configure engine",
   switchModel: "Switch model",
   current: "Current",
-  switching: "Switching…",
   noChatModels: "No engine has a chat-capable model yet",
   // Telemetry cards
   prefillRate: "Prefill rate",
