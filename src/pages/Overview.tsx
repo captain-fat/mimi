@@ -177,13 +177,9 @@ export function OverviewPage() {
             return {
               value: key,
               label: displayModel(m.id),
-              meta:
-                switchingModel?.engineId === row.id && switchingModel.model === m.id
-                  ? t("overview.switching")
-                  : (m.quantization ?? undefined),
               disabled: Boolean(switchingModel),
-              // searchable 只命中 value / label / keywords / description（meta
-              // 不参与过滤），完整模型 id、引擎名、家族与量化放进 keywords。
+              // searchable 只命中 value / label / keywords / description，
+              // 完整模型 id、引擎名、家族与量化放进 keywords。
               keywords: `${m.id} ${row.name} ${m.family ?? ""} ${m.quantization ?? ""}`,
             };
           }),
