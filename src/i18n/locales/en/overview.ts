@@ -60,6 +60,8 @@ export default {
   elapsed: "{{time}} elapsed",
   stopRequest: "Stop request",
   requestStopped: "Request stopped",
+  maximizeSessions: "Maximize active sessions",
+  minimizeSessions: "Minimize active sessions",
   // Recent requests
   recentRequests: "Recent requests",
   recordCount: "{{count}} records",

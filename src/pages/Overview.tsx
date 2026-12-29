@@ -26,6 +26,7 @@ import {
   SpotlightCard,
   springs,
   toast,
+  useOverlayEscape,
 } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
 import {
@@ -104,6 +105,8 @@ export function OverviewPage() {
   const [systemMetrics, setSystemMetrics] = useState<SystemReadings | null>(null);
   const [filter, setFilter] = useState<RequestFilter>("all");
   const [powerBusy, setPowerBusy] = useState(false);
+  const [sessionsExpanded, setSessionsExpanded] = useState(false);
+  useOverlayEscape(sessionsExpanded, () => setSessionsExpanded(false));
 
   const engine =
     engines.find((row) => row.id === selectedEngineId) ??
@@ -1130,12 +1133,18 @@ export function OverviewPage() {
         </div>
 
         {/* 4. 下半区工作台分栏 */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,0.92fr)_minmax(0,1fr)]">
+        <div className="relative grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[minmax(0,0.92fr)_minmax(0,1fr)]">
           {/* 左列：活跃会话 + 最近请求 */}
           <div className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
-            {/* 活跃会话 */}
+            {/* 活跃会话：默认占左列上格；展开后覆盖整个下方工作台。 */}
             <section
-              className="surface-card flex min-h-0 flex-col overflow-hidden rounded-card px-4 py-3 lg:col-start-1 lg:row-start-1"
+              id="overview-active-sessions"
+              className={cx(
+                "surface-card group flex min-h-0 flex-col overflow-hidden rounded-card px-4 py-3",
+                sessionsExpanded
+                  ? "absolute inset-0 z-20 border-line-strong"
+                  : "lg:col-start-1 lg:row-start-1",
+              )}
             >
               <SectionTitle
                 title={t("overview.activeSessions")}
@@ -1168,69 +1177,120 @@ export function OverviewPage() {
                     </motion.span>
                   </AnimatePresence>
                 }
+                actions={
+                  <button
+                    type="button"
+                    aria-label={
+                      sessionsExpanded
+                        ? t("overview.minimizeSessions")
+                        : t("overview.maximizeSessions")
+                    }
+                    title={
+                      sessionsExpanded
+                        ? t("overview.minimizeSessions")
+                        : t("overview.maximizeSessions")
+                    }
+                    aria-controls="overview-active-sessions"
+                    aria-expanded={sessionsExpanded}
+                    onClick={() => setSessionsExpanded((open) => !open)}
+                    className={cx(
+                      "flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] border outline-none transition-[opacity,background-color,border-color,color] duration-150 focus-visible:ring-2 focus-visible:ring-accent-ring/65",
+                      sessionsExpanded
+                        ? "border-accent-line bg-accent-soft text-accent hover:bg-accent-soft-hover hover:text-ink"
+                        : "pointer-events-none border-transparent text-ink3 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 hover:bg-well/75 hover:text-ink dark:hover:bg-white/[0.07]",
+                    )}
+                  >
+                    {sessionsExpanded ? <MinimizeIcon /> : <MaximizeIcon />}
+                  </button>
+                }
               />
 
-              <AnimatePresence mode="wait" initial={false}>
-                {activeRows.length === 0 ? (
-                  <motion.div
-                    key="empty"
-                    className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 px-4 py-5 text-center dark:bg-white/[0.025]"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.18 }}
+              {activeRows.length === 0 ? (
+                <motion.div
+                  key="empty"
+                  className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 px-4 py-5 text-center dark:bg-white/[0.025]"
+                  initial={{ y: 6 }}
+                  animate={{ y: 0 }}
+                  transition={springs.gentle}
+                >
+                  <Icon name="pulse" size={16} className="text-ink3/65" />
+                  <span className="text-[12px] text-ink2">
+                    {running ? t("overview.noActiveRequests") : t("overview.engineNotRunning")}
+                  </span>
+                  <span className="num text-[10.5px] text-ink3/75">
+                    {t("overview.todaySummary", {
+                      requests: todayUsage?.requests ?? 0,
+                      tokens: tokens(todayUsage?.totalTokens ?? 0),
+                      port: gatewayPort,
+                    })}
+                  </span>
+                </motion.div>
+              ) : sessionsExpanded ? (
+                <motion.div
+                  key="cards"
+                  className="mt-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain overflow-x-hidden px-0.5 pb-1"
+                  initial={{ y: 6 }}
+                  animate={{ y: 0 }}
+                  transition={springs.gentle}
+                >
+                  <div
+                    className="grid content-start gap-2.5"
+                    style={{
+                      gridTemplateColumns:
+                        "repeat(auto-fill, minmax(300px, 1fr))",
+                    }}
                   >
-                    <Icon name="pulse" size={16} className="text-ink3/65" />
-                    <span className="text-[12px] text-ink2">
-                      {running ? t("overview.noActiveRequests") : t("overview.engineNotRunning")}
-                    </span>
-                    <span className="num text-[10.5px] text-ink3/75">
-                      {t("overview.todaySummary", {
-                        requests: todayUsage?.requests ?? 0,
-                        tokens: tokens(todayUsage?.totalTokens ?? 0),
-                        port: gatewayPort,
-                      })}
-                    </span>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="table"
-                    className="mt-2 flex max-h-[190px] min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:max-h-none"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.18 }}
+                    {activeRows.map((row) => (
+                      <ActiveRequestCard
+                        key={row.id}
+                        row={row}
+                        onStop={(id) => void stopRequest(id)}
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="table"
+                  className="mt-2 flex max-h-[190px] min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden lg:max-h-none"
+                  initial={{ y: 6 }}
+                  animate={{ y: 0 }}
+                  transition={springs.gentle}
+                >
+                  {/* 表头与行共用列模板；滚动时表头吸顶。 */}
+                  <div
+                    className="sticky top-0 grid h-[24px] shrink-0 items-center gap-2 border-b border-line/60 bg-surface px-1 text-[10.5px] font-medium text-ink3/85"
+                    style={{ gridTemplateColumns: ACTIVE_GRID }}
                   >
-                    {/* 表头与行共用列模板；滚动时表头吸顶。 */}
-                    <div
-                      className="sticky top-0 grid h-[24px] shrink-0 items-center gap-2 border-b border-line/60 bg-surface px-1 text-[10.5px] font-medium text-ink3/85"
-                      style={{ gridTemplateColumns: ACTIVE_GRID }}
-                    >
-                      <span>{t("overview.colPhase")}</span>
-                      <span>{t("overview.colProtocol")}</span>
-                      <span>{t("overview.colSession")}</span>
-                      <span>{t("overview.colProgress")}</span>
-                      <span className="truncate text-right">{t("overview.colRate")}</span>
-                      <span className="truncate text-right">{t("overview.colRemaining")}</span>
-                      <span className="sr-only">{t("overview.colAction")}</span>
-                    </div>
-                    <div className="divide-y divide-line/60">
-                      {activeRows.map((row) => (
-                        <ActiveRequestRow
-                          key={row.id}
-                          row={row}
-                          onStop={(id) => void stopRequest(id)}
-                        />
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                    <span>{t("overview.colPhase")}</span>
+                    <span>{t("overview.colProtocol")}</span>
+                    <span>{t("overview.colSession")}</span>
+                    <span>{t("overview.colProgress")}</span>
+                    <span className="truncate text-right">{t("overview.colRate")}</span>
+                    <span className="truncate text-right">{t("overview.colRemaining")}</span>
+                    <span className="sr-only">{t("overview.colAction")}</span>
+                  </div>
+                  <div className="divide-y divide-line/60">
+                    {activeRows.map((row) => (
+                      <ActiveRequestRow
+                        key={row.id}
+                        row={row}
+                        onStop={(id) => void stopRequest(id)}
+                      />
+                    ))}
+                  </div>
+                </motion.div>
+              )}
             </section>
 
             {/* 最近请求 */}
             <section
-              className="surface-card flex min-h-0 flex-1 flex-col rounded-card px-4 py-3 lg:col-start-1 lg:row-start-2"
+              className={cx(
+                "surface-card min-h-0 flex-1 flex-col rounded-card px-4 py-3",
+                sessionsExpanded
+                  ? "hidden"
+                  : "flex lg:col-start-1 lg:row-start-2",
+              )}
             >
               <SectionTitle
                 title={t("overview.recentRequests")}
@@ -1287,7 +1347,12 @@ export function OverviewPage() {
           {/* 右列：系统状态 + 近 7 日活跃 */}
           <aside className="flex min-h-0 min-w-0 flex-col gap-3 lg:contents">
             <section
-              className="surface-card flex min-h-0 flex-col overflow-hidden rounded-card px-4 py-3 lg:col-start-2 lg:row-start-1"
+              className={cx(
+                "surface-card min-h-0 flex-col overflow-hidden rounded-card px-4 py-3",
+                sessionsExpanded
+                  ? "hidden"
+                  : "flex lg:col-start-2 lg:row-start-1",
+              )}
             >
               <SystemStatusCard
                 metrics={systemMetrics}
@@ -1297,7 +1362,12 @@ export function OverviewPage() {
             </section>
 
             <section
-              className="surface-card flex min-h-0 flex-col overflow-hidden rounded-card px-4 py-3 lg:col-start-2 lg:row-start-2"
+              className={cx(
+                "surface-card min-h-0 flex-col overflow-hidden rounded-card px-4 py-3",
+                sessionsExpanded
+                  ? "hidden"
+                  : "flex lg:col-start-2 lg:row-start-2",
+              )}
             >
               <WeeklyActivityCard days={sevenDays} />
             </section>
@@ -1581,13 +1651,16 @@ function dialectTint(dialect: string): string {
 const ACTIVE_GRID =
   "44px 64px minmax(90px,1fr) minmax(140px,220px) 66px 72px 26px";
 
-function ActiveRequestRow({
-  row,
-  onStop,
-}: {
-  row: ActiveRow;
-  onStop: (id: string) => void;
-}) {
+type ActiveRowProgress = {
+  left: string;
+  right: string;
+  share: number | null;
+  color: string;
+  drifting: boolean;
+};
+
+/// 表格行与放大卡片共用的展示数据：阶段色、协议色、进度文案与剩余列。
+function useActiveRowDisplay(row: ActiveRow) {
   const { t } = useTranslation();
   const meta = phaseMeta[row.phase];
   const tint = dialectTint(row.protocol);
@@ -1598,7 +1671,7 @@ function ActiveRequestRow({
 
   // A queued row is held by the engine but its prompt has not started: show
   // what it owes and that it waits — never a prefill rate or a fake share.
-  const queuedProgress =
+  const queuedProgress: ActiveRowProgress | null =
     row.phase === "queued"
       ? {
           left:
@@ -1667,6 +1740,40 @@ function ActiveRequestRow({
         : progress.share === null
           ? progress.right
           : t("overview.elapsed", { time: elapsedText });
+  const remainingLabel =
+    row.phase === "decode" && row.firstTokenSeconds !== null
+      ? t("overview.colTtft")
+      : t("overview.colRemaining");
+
+  return {
+    meta,
+    tint,
+    animatedSpeed,
+    speedText,
+    elapsedText,
+    progress,
+    remainingText,
+    remainingLabel,
+  };
+}
+
+function ActiveRequestRow({
+  row,
+  onStop,
+}: {
+  row: ActiveRow;
+  onStop: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const {
+    meta,
+    tint,
+    animatedSpeed,
+    speedText,
+    elapsedText,
+    progress,
+    remainingText,
+  } = useActiveRowDisplay(row);
 
   return (
     <div
@@ -1788,6 +1895,174 @@ function ActiveRequestRow({
         </AnimatePresence>
       </span>
     </div>
+  );
+}
+
+function MaximizeIcon() {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="block"
+    >
+      <path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4" />
+    </svg>
+  );
+}
+
+function MinimizeIcon() {
+  return (
+    <svg
+      width={14}
+      height={14}
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="block"
+    >
+      <path d="M2 6h4V2M14 6h-4V2M2 10h4v4M14 10h-4v4" />
+    </svg>
+  );
+}
+
+/// 放大态的单张活跃会话卡片：阶段 / 协议、会话、进度条与速率 / 剩余。
+/// 数据取自 useActiveRowDisplay，与表格行保持同一套文案和相位判断。
+function ActiveRequestCard({
+  row,
+  onStop,
+}: {
+  row: ActiveRow;
+  onStop: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const {
+    meta,
+    tint,
+    animatedSpeed,
+    speedText,
+    elapsedText,
+    progress,
+    remainingText,
+    remainingLabel,
+  } = useActiveRowDisplay(row);
+  const queued = row.phase === "queued";
+
+  return (
+    <article
+      className={cx(
+        "flex min-w-0 flex-col gap-2 rounded-[11px] border border-line px-3 py-2.5 transition-colors hover:border-line-strong",
+        queued
+          ? "bg-well/30 dark:bg-white/[0.022]"
+          : "bg-well/50 dark:bg-white/[0.04]",
+      )}
+      title={`${row.id} · ${displayModel(row.model)} · ${progress.left} · ${t("overview.elapsed", { time: elapsedText })}`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <PulseDot color={meta.color} size={5} active />
+          <Pill tone={meta.tone} className="!h-[18px] !px-1.5 !text-[10px]">
+            {t(meta.labelKey)}
+          </Pill>
+          <span
+            className="inline-flex h-[18px] items-center justify-center rounded-[5px] px-[5px] font-mono text-[9.5px] font-medium"
+            style={{
+              color: tint,
+              background: `color-mix(in oklab, ${tint} 11%, transparent)`,
+            }}
+          >
+            {row.protocol || "API"}
+          </span>
+        </span>
+        {row.cancellable ? (
+          <button
+            type="button"
+            aria-label={t("overview.stopRequest")}
+            title={t("overview.stopRequest")}
+            onClick={() => onStop(row.id)}
+            className="-mr-0.5 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-ink3 opacity-70 outline-none transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100 focus-visible:ring-2 focus-visible:ring-accent-ring/65"
+          >
+            <Icon name="stop" size={10} weight="fill" />
+          </button>
+        ) : null}
+      </div>
+
+      <span className="min-w-0">
+        <span className="block truncate font-mono text-[11px] font-medium text-ink">
+          {row.id}
+        </span>
+        {row.threadTitle ? (
+          <span className="block truncate text-[10.5px] text-ink3">
+            {row.threadTitle}
+          </span>
+        ) : null}
+      </span>
+
+      <span className="min-w-0">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="num min-w-0 truncate text-[11px] text-ink2">
+            {progress.left}
+          </span>
+          {progress.share !== null ? (
+            <span className="num shrink-0 text-[11px] text-ink2">
+              {Math.round(progress.share * 100)}%
+            </span>
+          ) : null}
+        </span>
+        <span className="relative mt-1.5 block h-[4px] w-full overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_7%,transparent)]">
+          {progress.drifting ? (
+            <span
+              className="animate-indeterminate absolute inset-y-0 left-0 w-[28%] rounded-full"
+              style={{
+                background: `color-mix(in oklab, ${progress.color} 56%, transparent)`,
+              }}
+            />
+          ) : (
+            <span
+              className="block h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.max(2, (progress.share ?? 0) * 100)}%`,
+                background: progress.color,
+              }}
+            />
+          )}
+        </span>
+      </span>
+
+      <div className="flex items-end justify-between gap-3 border-t border-line/60 pt-2">
+        <span className="flex min-w-0 flex-col">
+          <span className="text-[9.5px] leading-[1.25] text-ink3">
+            {t("overview.colRate")}
+          </span>
+          <span
+            className={cx(
+              "num truncate text-[11.5px] font-semibold",
+              animatedSpeed ? "text-ink" : "text-ink3/60",
+            )}
+          >
+            {speedText}
+          </span>
+        </span>
+        <span className="flex min-w-0 flex-col items-end">
+          <span className="text-[9.5px] leading-[1.25] text-ink3">
+            {remainingLabel}
+          </span>
+          <span className="num truncate text-right text-[11.5px] font-medium text-ink2">
+            {remainingText}
+          </span>
+        </span>
+      </div>
+    </article>
   );
 }
 

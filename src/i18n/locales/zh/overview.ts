@@ -60,6 +60,8 @@ export default {
   elapsed: "已耗时 {{time}}",
   stopRequest: "终止请求",
   requestStopped: "已终止请求",
+  maximizeSessions: "最大化活跃会话",
+  minimizeSessions: "缩小活跃会话",
   // Recent requests
   recentRequests: "最近请求",
   recordCount: "{{count}} 条记录",

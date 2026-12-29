@@ -1123,6 +1123,8 @@ interface TuningRow {
   detailKey: string;
   type: "bool" | "text" | "number";
   placeholder?: string;
+  min?: number;
+  max?: number;
 }
 
 interface TuningGroup {
@@ -1140,6 +1142,7 @@ function tuningGroups(engine: string): TuningGroup[] {
         { key: "pleSsdOffload", titleKey: "engines.pleSsdOffloadTitle", detailKey: "engines.pleSsdOffloadDetail", type: "bool" },
         { key: "pleMemory", titleKey: "engines.pleMemoryTitle", detailKey: "engines.pleMemoryDetail", type: "text", placeholder: "2G" },
         { key: "maxMemory", titleKey: "engines.maxMemoryTitle", detailKey: "engines.maxMemoryDetail", type: "text", placeholder: "24G" },
+        { key: "maxConcurrentRequests", titleKey: "engines.maxConcurrentRequestsTitle", detailKey: "engines.maxConcurrentRequestsDetail", type: "number", placeholder: "16", min: 1, max: 64 },
         { key: "idleReleaseOff", titleKey: "engines.idleReleaseOffTitle", detailKey: "engines.idleReleaseOffDetail", type: "bool" },
       ],
     });
@@ -1216,7 +1219,15 @@ function ConfigField({
         const raw =
           row.type === "number" ? event.target.value.replace(/\D/g, "") : event.target.value;
         if (row.type === "number") {
-          onChange({ [row.key]: raw === "" ? null : Number(raw) } as Partial<Tuning>);
+          if (raw === "") {
+            onChange({ [row.key]: null } as Partial<Tuning>);
+          } else {
+            let next = Number(raw);
+            if (row.min !== undefined || row.max !== undefined) {
+              next = Math.min(row.max ?? Number.MAX_SAFE_INTEGER, Math.max(row.min ?? 0, next));
+            }
+            onChange({ [row.key]: next } as Partial<Tuning>);
+          }
         } else {
           onChange({ [row.key]: raw === "" ? null : raw } as Partial<Tuning>);
         }
