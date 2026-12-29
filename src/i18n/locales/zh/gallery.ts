@@ -23,4 +23,14 @@ export default {
   nextItem: "下一张",
   // Actions
   showFile: "显示文件",
+  // Manage & delete
+  manage: "管理",
+  done: "完成",
+  selectAll: "全选",
+  selectedCount: "已选 {{count}} 项",
+  delete: "删除",
+  cancel: "取消",
+  deleteTitle: "删除 {{count}} 个文件？",
+  deleteConfirm: "将从磁盘删除这些文件，并把引用从对应的聊天记录中移除。此操作无法撤销。",
+  deleted: "已删除 {{count}} 项",
 };

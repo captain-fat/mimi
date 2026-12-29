@@ -298,6 +298,7 @@ pub fn run() {
             commands::new_chat,
             commands::open_chat,
             commands::delete_chat,
+            commands::delete_media,
             commands::rename_chat,
             commands::pin_chat,
             commands::move_chat,

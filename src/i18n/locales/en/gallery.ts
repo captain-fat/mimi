@@ -23,4 +23,14 @@ export default {
   nextItem: "Next",
   // Actions
   showFile: "Show file",
+  // Manage & delete
+  manage: "Manage",
+  done: "Done",
+  selectAll: "Select all",
+  selectedCount: "{{count}} selected",
+  delete: "Delete",
+  cancel: "Cancel",
+  deleteTitle: "Delete {{count}} file(s)?",
+  deleteConfirm: "This removes {{count}} file(s) from disk and their references in chat history. This cannot be undone.",
+  deleted: "Deleted {{count}} item(s)",
 };

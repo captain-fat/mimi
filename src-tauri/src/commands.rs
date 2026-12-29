@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 use std::collections::BTreeMap;
+use std::path::{Component, Path};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -638,6 +639,62 @@ pub fn delete_chat(state: Shared<'_>, thread_id: String) -> ChatSnapshot {
     let snapshot = state.chat.snapshot();
     state.emit("chat://threads", &snapshot);
     snapshot
+}
+
+/// A gallery delete path must be absolute, free of `..`, and live under the
+/// support dir's `images/` or `videos/` folder. This command deletes real
+/// files, so anything else — attachments, audio, a path outside the support
+/// dir — is rejected before a single file is touched.
+fn media_delete_target(support: &Path, value: &str) -> Result<(), String> {
+    let path = Path::new(value);
+    if !path.is_absolute() {
+        return Err(format!("媒体路径不是绝对路径：{value}"));
+    }
+    for component in path.components() {
+        if !matches!(component, Component::RootDir | Component::Normal(_)) {
+            return Err(format!("媒体路径不合法：{value}"));
+        }
+    }
+    let tail = path
+        .strip_prefix(support)
+        .map_err(|_| format!("媒体路径不在应用目录内：{value}"))?;
+    let folder = tail
+        .components()
+        .next()
+        .and_then(|component| component.as_os_str().to_str())
+        .unwrap_or("");
+    if folder != "images" && folder != "videos" {
+        return Err(format!("只能删除画廊中的图片或视频：{value}"));
+    }
+    Ok(())
+}
+
+/// Delete generated gallery media: remove the files, then strip their
+/// references from chat history so neither the gallery nor the transcript
+/// keeps pointing at files that are gone. All-or-nothing: an invalid path
+/// fails the whole batch before anything is deleted. A file that is already
+/// gone still gets its history reference cleaned up.
+#[tauri::command]
+pub fn delete_media(state: Shared<'_>, paths: Vec<String>) -> Result<ChatSnapshot, String> {
+    let support = state.paths.support.clone();
+    let mut unique: Vec<String> = Vec::with_capacity(paths.len());
+    for value in &paths {
+        media_delete_target(&support, value)?;
+        if !unique.iter().any(|seen| seen == value) {
+            unique.push(value.clone());
+        }
+    }
+    for value in &unique {
+        match std::fs::remove_file(value) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("删除失败 {}：{error}", Path::new(value).display())),
+        }
+    }
+    state.chat.remove_media(&unique);
+    let snapshot = state.chat.snapshot();
+    state.emit("chat://threads", &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1911,6 +1968,18 @@ mod tests {
 
     fn temp_dir() -> std::path::PathBuf {
         std::env::temp_dir().join(format!("mimi-paste-{}", uuid::Uuid::new_v4()))
+    }
+
+    #[test]
+    fn gallery_media_paths_are_confined_to_the_media_folders() {
+        let support = Path::new("/tmp/support-dir");
+        assert!(media_delete_target(support, "/tmp/support-dir/images/a.png").is_ok());
+        assert!(media_delete_target(support, "/tmp/support-dir/videos/a.mp4").is_ok());
+        assert!(media_delete_target(support, "/tmp/support-dir/pasted-images/a.png").is_err());
+        assert!(media_delete_target(support, "/tmp/support-dir/audio/a.wav").is_err());
+        assert!(media_delete_target(support, "/tmp/elsewhere/images/a.png").is_err());
+        assert!(media_delete_target(support, "/tmp/support-dir/images/../videos/a.mp4").is_err());
+        assert!(media_delete_target(support, "images/a.png").is_err());
     }
 
     #[test]

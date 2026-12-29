@@ -233,6 +233,28 @@ fn rebase_message_media(message: &mut ChatMessage, support: &Path) {
     }
 }
 
+/// Drop references to media that `delete_media` removed from disk. Only the
+/// generated fields are touched: user uploads and speech live in their own
+/// folders, never appear in the gallery, and are never passed in.
+fn strip_generated_media(message: &mut ChatMessage, paths: &[String]) -> bool {
+    let mut touched = false;
+    message.image_paths.retain(|path| {
+        let keep = !paths.contains(path);
+        touched |= !keep;
+        keep
+    });
+    for slot in [&mut message.image_path, &mut message.video_path] {
+        if slot
+            .as_deref()
+            .is_some_and(|path| paths.iter().any(|existing| existing == path))
+        {
+            *slot = None;
+            touched = true;
+        }
+    }
+    touched
+}
+
 pub struct ChatStore {
     state: Mutex<ChatState>,
     history_path: PathBuf,
@@ -496,6 +518,30 @@ impl ChatStore {
         self.persist_threads(&threads);
         self.persist_conversation(&conversation);
         self.persist_active();
+    }
+
+    /// Strip references to deleted gallery media from every message, in both
+    /// the thread rows and the mirrored conversation view, then persist. The
+    /// messages themselves stay: their text outlives the media.
+    pub fn remove_media(&self, paths: &[String]) {
+        let mut state = self.state.lock();
+        let mut touched = false;
+        for thread in &mut state.threads {
+            for message in &mut thread.messages {
+                touched |= strip_generated_media(message, paths);
+            }
+        }
+        for message in &mut state.conversation {
+            touched |= strip_generated_media(message, paths);
+        }
+        if !touched {
+            return;
+        }
+        let conversation = state.conversation.clone();
+        let threads = state.threads.clone();
+        drop(state);
+        self.persist_threads(&threads);
+        self.persist_conversation(&conversation);
     }
 
     /// Store a title produced after the first turn. Only fills a blank title:
@@ -2308,6 +2354,49 @@ mod tests {
         let blank = store.new_thread(None);
         assert_eq!(blank.title, "");
         assert_eq!(store.thread_title(&blank.id).as_deref(), Some(""));
+        let _ = std::fs::remove_dir_all(&paths.support);
+    }
+
+    #[test]
+    fn remove_media_strips_gallery_references_and_keeps_the_rest() {
+        let paths = temp_paths();
+        let store = ChatStore::load(&paths);
+        let thread = store.new_thread(None);
+        let mut user = ChatMessage::user("draw".into(), None, Vec::new(), Vec::new());
+        user.user_image_paths = vec!["/support/pasted-images/keep.png".into()];
+        store.append(&thread.id, user);
+        let mut assistant = ChatMessage::assistant("test-model".into());
+        assistant.image_paths = vec![
+            "/support/images/drop.png".into(),
+            "/support/images/keep.png".into(),
+        ];
+        assistant.video_path = Some("/support/videos/drop.mp4".into());
+        store.append(&thread.id, assistant);
+
+        store.remove_media(&[
+            "/support/images/drop.png".to_string(),
+            "/support/videos/drop.mp4".to_string(),
+        ]);
+
+        let snapshot = store.snapshot();
+        assert_eq!(snapshot.conversation.len(), 2);
+        assert_eq!(
+            snapshot.conversation[0].user_image_paths,
+            vec!["/support/pasted-images/keep.png".to_string()]
+        );
+        assert_eq!(
+            snapshot.conversation[1].image_paths,
+            vec!["/support/images/keep.png".to_string()]
+        );
+        assert_eq!(snapshot.conversation[1].video_path, None);
+        // The thread rows carry the same stripped state as the conversation.
+        let row = snapshot
+            .threads
+            .iter()
+            .find(|row| row.id == thread.id)
+            .unwrap();
+        assert_eq!(row.messages[1].image_paths.len(), 1);
+        assert_eq!(row.messages[1].video_path, None);
         let _ = std::fs::remove_dir_all(&paths.support);
     }
 
