@@ -3,7 +3,6 @@
 
 import {
   memo,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -236,7 +235,10 @@ export function ChatPage() {
   }, []);
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const lastScrollTopRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
   const jumpVisibleRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /// 最近一次真正派发了 paste 事件的时间。WebKit 在剪贴板只有位图时不会
@@ -285,6 +287,32 @@ export function ChatPage() {
   }, [visibleMessages.length, activeThreadId]);
 
   useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") return;
+    const scheduleStick = () => {
+      if (!stickRef.current || scrollRafRef.current !== null) return;
+      scrollRafRef.current = window.requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        if (!stickRef.current) return;
+        const element = scrollRef.current;
+        if (!element) return;
+        if (element.scrollHeight - element.scrollTop - element.clientHeight > 1) {
+          element.scrollTop = element.scrollHeight;
+        }
+      });
+    };
+    const observer = new ResizeObserver(scheduleStick);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, [activeThreadId, visibleMessages.length === 0]);
+
+  useEffect(() => {
     const focusComposer = () => textareaRef.current?.focus();
     window.addEventListener("mimi:focus-composer", focusComposer);
     return () => window.removeEventListener("mimi:focus-composer", focusComposer);
@@ -293,8 +321,15 @@ export function ChatPage() {
   const onScroll = () => {
     const element = scrollRef.current;
     if (!element) return;
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    stickRef.current = distance < 90;
+    const scrollTop = element.scrollTop;
+    const distance = element.scrollHeight - scrollTop - element.clientHeight;
+    const scrolledUp = scrollTop < lastScrollTopRef.current - 2;
+    lastScrollTopRef.current = scrollTop;
+    if (scrolledUp && distance >= 90) {
+      stickRef.current = false;
+    } else if (distance < 90) {
+      stickRef.current = true;
+    }
     const nextJump = distance > 240;
     if (nextJump !== jumpVisibleRef.current) {
       jumpVisibleRef.current = nextJump;
@@ -612,7 +647,10 @@ export function ChatPage() {
             <Welcome threadId={activeThreadId} />
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[clamp(820px,calc(75%+12px),1248px)] px-6 pb-6 pt-14 transition-[max-width] duration-[420ms] ease-[var(--ease-spring)]">
+          <div
+            ref={contentRef}
+            className="mx-auto w-full max-w-[clamp(820px,calc(75%+12px),1248px)] px-6 pb-6 pt-14 transition-[max-width] duration-[420ms] ease-[var(--ease-spring)]"
+          >
             {workspaceName ? (
               <div className="mb-3 flex flex-wrap items-center justify-center gap-1.5">
                 <span className="inline-flex h-[22px] items-center gap-1.5 rounded-full border border-line/70 bg-well/80 px-2.5 text-[11px] font-medium text-ink3">
@@ -632,8 +670,6 @@ export function ChatPage() {
                   engine={engine}
                   voiceMode={voiceMode}
                   stage={message.id === activeTurnId ? (livePhase ?? inferPhase(runtime)) : null}
-                  scrollRef={scrollRef}
-                  stickRef={stickRef}
                 />
               ),
             )}
@@ -827,12 +863,6 @@ function scrollToBottom(ref: RefObject<HTMLDivElement | null>) {
   });
 }
 
-function scrollToBottomNow(ref: RefObject<HTMLDivElement | null>) {
-  const element = ref.current;
-  if (!element) return;
-  element.scrollTop = element.scrollHeight;
-}
-
 function JumpToBottom({
   visible,
   onClick,
@@ -947,7 +977,7 @@ const UserMessage = memo(function UserMessage({ message }: { message: ChatMessag
       initial={{ y: 6 }}
       animate={{ y: 0 }}
       transition={springs.gentle}
-      className="group flex flex-col items-end py-3"
+      className="group flex flex-col items-end py-3 [content-visibility:auto] [contain-intrinsic-size:auto_72px]"
     >
       {message.userImagePaths.length ? (
         <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
@@ -999,8 +1029,6 @@ const AssistantMessage = memo(function AssistantMessage({
   engine,
   voiceMode,
   stage,
-  scrollRef,
-  stickRef,
 }: {
   message: ChatMessage;
   turnId: string;
@@ -1009,8 +1037,6 @@ const AssistantMessage = memo(function AssistantMessage({
   voiceMode: boolean;
   /** 启动 / 准备阶段（与原生 chatStartupStage 对齐）；有工作步骤后不再显示。 */
   stage: string | null;
-  scrollRef: RefObject<HTMLDivElement | null>;
-  stickRef: RefObject<boolean>;
 }) {
   const { t } = useTranslation();
   // 离开对话页时不再逐分片订阅流式正文：隐藏页既不重渲染，也不会让
@@ -1021,7 +1047,12 @@ const AssistantMessage = memo(function AssistantMessage({
   // Also mask persisted messages: a round whose wire text slipped past the
   // backend parser (an unclosed `<tool_call>`, an echoed `tool_response`) must
   // not stay visible in history.
-  const content = maskToolMarkup(stream ? stream.content : message.content);
+  const rawContent = stream ? stream.content : message.content;
+  const needsMask = stream ? stream.hasToolHint : true;
+  const content = useMemo(
+    () => (needsMask ? maskToolMarkup(rawContent) : rawContent),
+    [rawContent, needsMask],
+  );
   const reasoning = stream?.reasoning || message.reasoning || "";
   const streaming = Boolean(stream);
   /// 正文还没开始：思考仍是活尾巴；正文开始后这段思考就定型了。
@@ -1030,33 +1061,6 @@ const AssistantMessage = memo(function AssistantMessage({
   /// 工具行与思考行一样默认收起；状态放在消息层，流式结束换成 ToolCalls
   /// 时不至于把用户手动展开的内容又收回去。
   const [toolsOpen, setToolsOpen] = useState(false);
-  const wasStreamingRef = useRef(streaming);
-
-  const handleStreamRender = useCallback(() => {
-    if (stickRef.current) scrollToBottomNow(scrollRef);
-  }, [scrollRef, stickRef]);
-
-  useLayoutEffect(() => {
-    const justFinished = wasStreamingRef.current && !streaming;
-    wasStreamingRef.current = streaming;
-    if (!stickRef.current) return;
-    if (
-      !justFinished &&
-      !streaming &&
-      !stream?.reasoning &&
-      !(stream?.tools.length ?? 0)
-    ) {
-      return;
-    }
-    scrollToBottomNow(scrollRef);
-  }, [
-    stream?.reasoning,
-    stream?.tools.length,
-    stream?.speech.length,
-    streaming,
-    scrollRef,
-    stickRef,
-  ]);
 
   /// 语音回复边生成边合成：流式期间逐段出现，原生播放器按顺序连播；
   /// 结束后换成消息上持久化的同一组路径（key 相同，气泡不会重挂载）。
@@ -1099,7 +1103,10 @@ const AssistantMessage = memo(function AssistantMessage({
       initial={{ y: 6 }}
       animate={{ y: 0 }}
       transition={springs.gentle}
-      className="group py-4"
+      className={cx(
+        "group py-4",
+        !streaming && "[content-visibility:auto] [contain-intrinsic-size:auto_180px]",
+      )}
     >
       <div className="mb-2 flex items-center gap-2" title={anchorModel ?? undefined}>
         {anchorModel ? (
@@ -1153,11 +1160,7 @@ const AssistantMessage = memo(function AssistantMessage({
       ) : null}
 
       {content ? (
-        <MarkdownView
-          text={content}
-          streaming={streaming}
-          onRender={streaming ? handleStreamRender : undefined}
-        />
+        <MarkdownView text={content} streaming={streaming} />
       ) : null}
 
       {message.error ? (

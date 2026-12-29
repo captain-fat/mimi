@@ -59,6 +59,98 @@ fn install_termination_cleanup(state: Arc<AppState>) {
     });
 }
 
+/// 解锁 macOS WKWebView 120Hz ProMotion 渲染上限：WebKit 默认开启内部特性
+/// `PreferPageRenderingUpdatesNear60FPSEnabled`，会把 `requestAnimationFrame`
+/// 限制在 60Hz。这里在运行时通过选择器检查后防御性关闭该特性；任何选择器
+/// 缺失或变更时静默回退，不影响启动。
+#[cfg(target_os = "macos")]
+fn enable_high_refresh_rate(window: &tauri::WebviewWindow, state: &Arc<AppState>) {
+    let state = state.clone();
+    let _ = window.with_webview(move |webview| {
+        use std::ffi::CStr;
+        use std::os::raw::c_char;
+
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject, Bool};
+        use objc2::sel;
+
+        // Safety: executes on the main thread via Tauri's `with_webview` and
+        // checks `respondsToSelector:` and null pointers before each message.
+        unsafe {
+            let wk: *mut AnyObject = webview.inner().cast();
+            if wk.is_null() {
+                return;
+            }
+            let responds: Bool = msg_send![wk, respondsToSelector: sel!(configuration)];
+            if !responds.as_bool() {
+                return;
+            }
+            let config: *mut AnyObject = msg_send![wk, configuration];
+            if config.is_null() {
+                return;
+            }
+            let responds: Bool = msg_send![config, respondsToSelector: sel!(preferences)];
+            if !responds.as_bool() {
+                return;
+            }
+            let prefs: *mut AnyObject = msg_send![config, preferences];
+            if prefs.is_null() {
+                return;
+            }
+            let Some(prefs_cls) = AnyClass::get(c"WKPreferences") else {
+                return;
+            };
+            let responds: Bool = msg_send![prefs_cls, respondsToSelector: sel!(_features)];
+            if !responds.as_bool() {
+                return;
+            }
+            let responds: Bool =
+                msg_send![prefs, respondsToSelector: sel!(_setEnabled:forFeature:)];
+            if !responds.as_bool() {
+                return;
+            }
+            let features: *mut AnyObject = msg_send![prefs_cls, _features];
+            if features.is_null() {
+                return;
+            }
+            let count: usize = msg_send![features, count];
+            for idx in 0..count {
+                let feature: *mut AnyObject = msg_send![features, objectAtIndex: idx];
+                if feature.is_null() {
+                    continue;
+                }
+                let has_key: Bool = msg_send![feature, respondsToSelector: sel!(key)];
+                if !has_key.as_bool() {
+                    continue;
+                }
+                let key: *mut AnyObject = msg_send![feature, key];
+                if key.is_null() {
+                    continue;
+                }
+                let has_utf8: Bool = msg_send![key, respondsToSelector: sel!(UTF8String)];
+                if !has_utf8.as_bool() {
+                    continue;
+                }
+                let c_ptr: *const c_char = msg_send![key, UTF8String];
+                if c_ptr.is_null() {
+                    continue;
+                }
+                if CStr::from_ptr(c_ptr).to_bytes() == b"PreferPageRenderingUpdatesNear60FPSEnabled"
+                {
+                    let _: () = msg_send![prefs, _setEnabled: Bool::NO, forFeature: feature];
+                    state.log_line("app", "info", "已为 WKWebView 启用 120Hz 高刷渲染");
+                    break;
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn enable_high_refresh_rate(window: &tauri::WebviewWindow, state: &Arc<AppState>) {
+    let _ = (window, state);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Engine, gateway, and control traffic all targets 127.0.0.1, but reqwest
@@ -115,6 +207,10 @@ pub fn run() {
             // 否则在别的应用全屏时点击托盘图标会被全屏窗口遮挡。
             if let Some(panel) = app.get_webview_window("panel") {
                 tray::configure_panel(&panel);
+            }
+            // 解锁主窗口 WKWebView 120Hz ProMotion 渲染帧率，配合前端流式平滑器。
+            if let Some(main_window) = app.get_webview_window("main") {
+                enable_high_refresh_rate(&main_window, &state);
             }
             let mode = state.settings.read().value.tray_icon.clone();
             if let Err(error) = tray::apply_mode(&state, &mode) {
