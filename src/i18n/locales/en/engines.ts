@@ -34,6 +34,7 @@ export default {
   packUpdateBadge: "pack v{{version}} available",
   collapse: "Collapse",
   configure: "Configure",
+  stop: "Stop",
   more: "More",
   setDefault: "Set as default",
   installOrUpdate: "Install / update runtime…",

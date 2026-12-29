@@ -34,6 +34,7 @@ export default {
   packUpdateBadge: "pack v{{version}} 可更新",
   collapse: "收起",
   configure: "配置",
+  stop: "停止",
   more: "更多",
   setDefault: "设为默认",
   installOrUpdate: "安装 / 更新运行时…",
