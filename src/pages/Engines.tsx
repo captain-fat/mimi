@@ -280,23 +280,20 @@ export function EnginesPage() {
             </span>
             <span className="text-ink3/40">·</span>
             <span className="font-mono">{bytes(totalBytes)}</span>
-            <AnimatePresence initial={false}>
-              {updateCount > 0 ? (
-                <motion.span
-                  key="update-count"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.14 } }}
-                  transition={springs.snappy}
-                  className="inline-flex items-center gap-2"
-                >
-                  <span className="text-ink3/40">·</span>
-                  <span className="font-medium text-accent">
-                    {t("engines.updateCount", { count: updateCount })}
-                  </span>
-                </motion.span>
-              ) : null}
-            </AnimatePresence>
+            {updateCount > 0 ? (
+              <motion.span
+                key="update-count"
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
+                transition={springs.snappy}
+                className="inline-flex items-center gap-2"
+              >
+                <span className="text-ink3/40">·</span>
+                <span className="font-medium text-accent">
+                  {t("engines.updateCount", { count: updateCount })}
+                </span>
+              </motion.span>
+            ) : null}
           </span>
         }
         right={
@@ -358,24 +355,20 @@ export function EnginesPage() {
           </div>
         </section>
 
-        <AnimatePresence initial={false}>
-          {issues.length ? (
-            <motion.div
-              key="issues"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              transition={{ duration: 0.2, ease: easings.smooth }}
-              className="overflow-hidden"
-            >
-              <Callout
-                tone="warn"
-                title={issues.join(" · ")}
-                className="mt-3 py-2.5 text-[11.5px]"
-              />
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+        {issues.length ? (
+          <motion.div
+            key="issues"
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
+          >
+            <Callout
+              tone="warn"
+              title={issues.join(" · ")}
+              className="mt-3 py-2.5 text-[11.5px]"
+            />
+          </motion.div>
+        ) : null}
       </div>
 
       <PackSheet
@@ -564,169 +557,149 @@ function EngineRow({
                 </motion.span>
               ) : null}
             </AnimatePresence>
-            <AnimatePresence initial={false}>
-              {engine.installed ? (
-                <motion.span
-                  key="runtime-status"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.14 } }}
-                  transition={springs.snappy}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2"
-                >
-                  {running ? (
-                    <PulseDot
-                      color={tone.color}
-                      size={5}
-                      active={runtime.state === "ready"}
-                    />
-                  ) : (
-                    <span
-                      className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
-                      style={{ backgroundColor: tone.color }}
-                    />
-                  )}
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={statusText}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
-                      transition={{ duration: 0.16, ease: easings.smooth }}
-                    >
-                      {statusText}
-                    </motion.span>
-                  </AnimatePresence>
-                </motion.span>
-              ) : null}
-            </AnimatePresence>
-            <AnimatePresence initial={false}>
-              {packUpdate ? (
-                <motion.button
-                  key="pack-update"
-                  type="button"
-                  onClick={onInstall}
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.85, transition: { duration: 0.14 } }}
-                  transition={springs.snappy}
-                  className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent transition-colors hover:brightness-95"
-                >
-                  {t("engines.packUpdateBadge", { version: packUpdate })}
-                </motion.button>
-              ) : null}
-            </AnimatePresence>
-          </div>
-          <AnimatePresence initial={false}>
-            {runtime.error && (runtime.state === "failed" || runtime.state === "unreachable") ? (
-              <motion.div
-                key="runtime-error"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.2, ease: easings.smooth }}
-                className="overflow-hidden"
+            {engine.installed ? (
+              <motion.span
+                key="runtime-status"
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
+                transition={springs.snappy}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2"
               >
-                <div className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-bad">
-                  {runtime.error}
-                </div>
-              </motion.div>
+                {running ? (
+                  <PulseDot
+                    color={tone.color}
+                    size={5}
+                    active={runtime.state === "ready"}
+                  />
+                ) : (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+                    style={{ backgroundColor: tone.color }}
+                  />
+                )}
+                <motion.span
+                  key={statusText}
+                  initial={{ y: 3 }}
+                  animate={{ y: 0 }}
+                  transition={{ duration: 0.16, ease: easings.smooth }}
+                >
+                  {statusText}
+                </motion.span>
+              </motion.span>
             ) : null}
-          </AnimatePresence>
+            {packUpdate ? (
+              <motion.button
+                key="pack-update"
+                type="button"
+                onClick={onInstall}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
+                transition={springs.snappy}
+                className="rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent transition-colors hover:brightness-95"
+              >
+                {t("engines.packUpdateBadge", { version: packUpdate })}
+              </motion.button>
+            ) : null}
+          </div>
+          {runtime.error && (runtime.state === "failed" || runtime.state === "unreachable") ? (
+            <motion.div
+              key="runtime-error"
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={springs.gentle}
+            >
+              <div className="mt-1 line-clamp-2 text-[10.5px] leading-4 text-bad">
+                {runtime.error}
+              </div>
+            </motion.div>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
-          <AnimatePresence mode="popLayout" initial={false}>
-            {engine.installed ? (
-              <motion.div
-                key="installed-actions"
-                layout
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.14 } }}
-                transition={springs.snappy}
-                className="flex items-center gap-1.5"
-              >
-                <AnimatePresence mode="popLayout" initial={false}>
-                  {running ? (
-                    <motion.div
-                      key="stop"
-                      layout
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.14 } }}
-                      transition={springs.snappy}
-                    >
-                      <Button
-                        size="xs"
-                        variant="secondary"
-                        icon="stop"
-                        loading={stopping}
-                        onClick={onStop}
-                      >
-                        {t("engines.stop")}
-                      </Button>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
-                <motion.div layout>
-                  <Button size="xs" variant="secondary" icon="sliders" onClick={onToggle}>
-                    <AnimatePresence mode="wait" initial={false}>
-                      <motion.span
-                        key={expanded ? "collapse" : "configure"}
-                        initial={{ opacity: 0, y: 2 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -2 }}
-                        transition={springs.snappy}
-                        className="inline-flex"
-                      >
-                        {expanded ? t("engines.collapse") : t("engines.configure")}
-                      </motion.span>
-                    </AnimatePresence>
-                  </Button>
-                </motion.div>
+          {engine.installed ? (
+            <motion.div
+              key="installed-actions"
+              layout
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="flex items-center gap-1.5"
+            >
+              {running ? (
                 <motion.div
+                  key="stop"
                   layout
-                  className="relative"
-                  ref={menuOpen ? menuRef : undefined}
+                  initial={{ y: 4 }}
+                  animate={{ y: 0 }}
+                  transition={springs.snappy}
                 >
-                  <IconButton
+                  <Button
                     size="xs"
                     variant="secondary"
-                    icon="more"
-                    label={t("engines.more")}
-                    onClick={onToggleMenu}
-                  />
-                  <Popover
-                    open={menuOpen}
-                    className="absolute right-0 top-[30px] z-30 w-[186px]"
+                    icon="stop"
+                    loading={stopping}
+                    onClick={onStop}
                   >
-                    <MenuItem icon="refresh" label={t("engines.restart")} onClick={menuAction(onRestart)} />
-                    <MenuItem icon="spark" label={t("engines.presetMenu")} onClick={menuAction(onPreset)} />
-                    <MenuDivider />
-                    <MenuItem icon="pin" label={t("engines.setDefault")} onClick={menuAction(onSetDefault)} />
-                    <MenuItem
-                      icon="download"
-                      label={t("engines.installOrUpdate")}
-                      onClick={menuAction(onInstall)}
-                    />
-                  </Popover>
+                    {t("engines.stop")}
+                  </Button>
                 </motion.div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="download-actions"
-                layout
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.14 } }}
-                transition={springs.snappy}
-              >
-                <Button size="xs" variant="primary" icon="download" onClick={onInstall}>
-                  {t("engines.downloadRuntime")}
+              ) : null}
+              <motion.div layout>
+                <Button size="xs" variant="secondary" icon="sliders" onClick={onToggle}>
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.span
+                      key={expanded ? "collapse" : "configure"}
+                      initial={{ opacity: 0, y: 2 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -2 }}
+                      transition={springs.snappy}
+                      className="inline-flex"
+                    >
+                      {expanded ? t("engines.collapse") : t("engines.configure")}
+                    </motion.span>
+                  </AnimatePresence>
                 </Button>
               </motion.div>
-            )}
-          </AnimatePresence>
+              <motion.div
+                layout
+                className="relative"
+                ref={menuOpen ? menuRef : undefined}
+              >
+                <IconButton
+                  size="xs"
+                  variant="secondary"
+                  icon="more"
+                  label={t("engines.more")}
+                  onClick={onToggleMenu}
+                />
+                <Popover
+                  open={menuOpen}
+                  className="absolute right-0 top-[30px] z-30 w-[186px]"
+                >
+                  <MenuItem icon="refresh" label={t("engines.restart")} onClick={menuAction(onRestart)} />
+                  <MenuItem icon="spark" label={t("engines.presetMenu")} onClick={menuAction(onPreset)} />
+                  <MenuDivider />
+                  <MenuItem icon="pin" label={t("engines.setDefault")} onClick={menuAction(onSetDefault)} />
+                  <MenuItem
+                    icon="download"
+                    label={t("engines.installOrUpdate")}
+                    onClick={menuAction(onInstall)}
+                  />
+                </Popover>
+              </motion.div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="download-actions"
+              layout
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+            >
+              <Button size="xs" variant="primary" icon="download" onClick={onInstall}>
+                {t("engines.downloadRuntime")}
+              </Button>
+            </motion.div>
+          )}
         </div>
       </div>
 
@@ -1368,113 +1341,100 @@ function PackSheet({
           <Button variant="ghost" icon="refresh" onClick={onReload}>
             {t("engines.recheck")}
           </Button>
-          <AnimatePresence mode="wait" initial={false}>
-            {active ? (
-              <motion.span
-                key="cancel-install"
-                initial={{ opacity: 0, y: 2 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -2 }}
-                transition={springs.snappy}
-                className="inline-flex"
+          {active ? (
+            <motion.span
+              key="cancel-install"
+              initial={{ y: 2 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="inline-flex"
+            >
+              <Button variant="danger" onClick={() => onCancel(active.id)}>
+                {t("engines.cancelInstall")}
+              </Button>
+            </motion.span>
+          ) : (
+            <motion.span
+              key="install"
+              initial={{ y: 2 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="inline-flex"
+            >
+              <Button
+                variant="primary"
+                icon="download"
+                loading={starting}
+                disabled={!selected || !index?.available || installed.has(selected)}
+                onClick={async () => {
+                  if (!selected) return;
+                  setStarting(true);
+                  try {
+                    await onInstall(selected);
+                  } finally {
+                    setStarting(false);
+                  }
+                }}
               >
-                <Button variant="danger" onClick={() => onCancel(active.id)}>
-                  {t("engines.cancelInstall")}
-                </Button>
-              </motion.span>
-            ) : (
-              <motion.span
-                key="install"
-                initial={{ opacity: 0, y: 2 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -2 }}
-                transition={springs.snappy}
-                className="inline-flex"
-              >
-                <Button
-                  variant="primary"
-                  icon="download"
-                  loading={starting}
-                  disabled={!selected || !index?.available || installed.has(selected)}
-                  onClick={async () => {
-                    if (!selected) return;
-                    setStarting(true);
-                    try {
-                      await onInstall(selected);
-                    } finally {
-                      setStarting(false);
-                    }
-                  }}
+                <motion.span
+                  key={installed.has(selected) ? "installed" : "install"}
+                  initial={{ y: 2 }}
+                  animate={{ y: 0 }}
+                  transition={{ duration: 0.16, ease: easings.smooth }}
+                  className="inline-flex"
                 >
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={installed.has(selected) ? "installed" : "install"}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
-                      transition={{ duration: 0.16, ease: easings.smooth }}
-                      className="inline-flex"
-                    >
-                      {installed.has(selected) ? t("engines.installed") : t("engines.install")}
-                    </motion.span>
-                  </AnimatePresence>
-                </Button>
-              </motion.span>
-            )}
-          </AnimatePresence>
+                  {installed.has(selected) ? t("engines.installed") : t("engines.install")}
+                </motion.span>
+              </Button>
+            </motion.span>
+          )}
         </>
       }
     >
       <div className="space-y-3">
-        <AnimatePresence initial={false}>
-          {index?.error ? (
-            <motion.div
-              key="index-error"
-              initial={{ opacity: 0, y: -3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.14 } }}
-              transition={springs.snappy}
-              className="flex items-start gap-1.5 rounded-[10px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn"
-            >
-              <Icon name="warning" size={11} className="mt-0.5 shrink-0" />
-              <span className="min-w-0 break-all">{index.error}</span>
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+        {index?.error ? (
+          <motion.div
+            key="index-error"
+            initial={{ y: -3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="flex items-start gap-1.5 rounded-[10px] border border-[color-mix(in_oklab,var(--warn)_30%,transparent)] bg-[color-mix(in_oklab,var(--warn)_8%,transparent)] px-3 py-2 text-[10.5px] leading-4 text-warn"
+          >
+            <Icon name="warning" size={11} className="mt-0.5 shrink-0" />
+            <span className="min-w-0 break-all">{index.error}</span>
+          </motion.div>
+        ) : null}
 
-        <AnimatePresence initial={false}>
-          {hiddenInstalled.length ? (
-            <motion.div
-              key="other-installed"
-              initial={{ opacity: 0, y: -3 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, transition: { duration: 0.14 } }}
-              transition={springs.snappy}
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              <span className="text-[10px] text-ink3">{t("engines.otherInstalled")}</span>
-              {hiddenInstalled.map((pack) => (
-                <span
-                  key={`${pack.root}-${pack.version}`}
-                  className="inline-flex h-[22px] items-center gap-1 rounded-full border border-line bg-well px-2 font-mono text-[9.5px] text-ink2"
-                >
-                  v{pack.version}
-                  <span className="text-ink3">{pack.source}</span>
-                  {pack.removable ? (
-                    <button
-                      type="button"
-                      title={t("engines.removeVersion", { version: pack.version })}
-                      onClick={() => onRemove(pack.version)}
-                      className="inline-flex h-[14px] w-[14px] items-center justify-center rounded-full text-ink3 transition-colors hover:text-bad"
-                    >
-                      <Icon name="trash" size={8} />
-                    </button>
-                  ) : null}
-                </span>
-              ))}
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+        {hiddenInstalled.length ? (
+          <motion.div
+            key="other-installed"
+            initial={{ y: -3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <span className="text-[10px] text-ink3">{t("engines.otherInstalled")}</span>
+            {hiddenInstalled.map((pack) => (
+              <span
+                key={`${pack.root}-${pack.version}`}
+                className="inline-flex h-[22px] items-center gap-1 rounded-full border border-line bg-well px-2 font-mono text-[9.5px] text-ink2"
+              >
+                v{pack.version}
+                <span className="text-ink3">{pack.source}</span>
+                {pack.removable ? (
+                  <button
+                    type="button"
+                    title={t("engines.removeVersion", { version: pack.version })}
+                    onClick={() => onRemove(pack.version)}
+                    className="inline-flex h-[14px] w-[14px] items-center justify-center rounded-full text-ink3 transition-colors hover:text-bad"
+                  >
+                    <Icon name="trash" size={8} />
+                  </button>
+                ) : null}
+              </span>
+            ))}
+          </motion.div>
+        ) : null}
 
         <div>
           <div className="mb-1.5 flex items-center justify-between">
@@ -1554,55 +1514,47 @@ function PackSheet({
                         />
                       ) : null}
                     </div>
-                    <AnimatePresence initial={false}>
-                      {task ? (
-                        <motion.div
-                          key="install-progress"
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.2, ease: easings.smooth }}
-                          className="overflow-hidden"
-                        >
-                          <div className="px-3 pb-1.5 pt-1">
-                            <div className="flex items-center justify-between text-[9.5px] text-ink3">
-                              <span>{task.phase || task.state}</span>
-                              <span className="num">
-                                {task.total > 0
-                                  ? `${Math.round((task.received / task.total) * 100)}%`
-                                  : ""}
-                              </span>
-                            </div>
-                            <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]">
-                              <div
-                                className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
-                                style={{
-                                  width: `${
-                                    task.total > 0
-                                      ? Math.min(100, (task.received / task.total) * 100)
-                                      : 4
-                                  }%`,
-                                }}
-                              />
-                            </div>
-                            <AnimatePresence initial={false}>
-                              {task.error ? (
-                                <motion.div
-                                  key="task-error"
-                                  initial={{ opacity: 0, height: 0 }}
-                                  animate={{ opacity: 1, height: "auto" }}
-                                  exit={{ opacity: 0, height: 0 }}
-                                  transition={{ duration: 0.2, ease: easings.smooth }}
-                                  className="overflow-hidden"
-                                >
-                                  <div className="mt-1 text-[9.5px] text-bad">{task.error}</div>
-                                </motion.div>
-                              ) : null}
-                            </AnimatePresence>
+                    {task ? (
+                      <motion.div
+                        key="install-progress"
+                        initial={{ y: 6 }}
+                        animate={{ y: 0 }}
+                        transition={springs.gentle}
+                      >
+                        <div className="px-3 pb-1.5 pt-1">
+                          <div className="flex items-center justify-between text-[9.5px] text-ink3">
+                            <span>{task.phase || task.state}</span>
+                            <span className="num">
+                              {task.total > 0
+                                ? `${Math.round((task.received / task.total) * 100)}%`
+                                : ""}
+                            </span>
                           </div>
-                        </motion.div>
-                      ) : null}
-                    </AnimatePresence>
+                          <div className="mt-1 h-[3px] overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--ink)_9%,transparent)]">
+                            <div
+                              className="h-full rounded-full bg-accent-fill transition-[width] duration-200"
+                              style={{
+                                width: `${
+                                  task.total > 0
+                                    ? Math.min(100, (task.received / task.total) * 100)
+                                    : 4
+                                }%`,
+                              }}
+                            />
+                          </div>
+                          {task.error ? (
+                            <motion.div
+                              key="task-error"
+                              initial={{ y: 4 }}
+                              animate={{ y: 0 }}
+                              transition={springs.snappy}
+                            >
+                              <div className="mt-1 text-[9.5px] text-bad">{task.error}</div>
+                            </motion.div>
+                          ) : null}
+                        </div>
+                      </motion.div>
+                    ) : null}
                   </div>
                 );
               })

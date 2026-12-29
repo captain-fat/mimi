@@ -223,23 +223,20 @@ export function Topbar() {
                   aria-pressed={historyOpen}
                   onClick={() => setHistoryOpen(!historyOpen)}
                 />
-                {/* 后台推理流小圆点：徽章出入场走 scale+opacity，内部脉冲环
-                    只在挂载后生效，所以收放期间不会留下静止的光圈。 */}
-                <AnimatePresence>
-                  {backgroundCount > 0 ? (
-                    <motion.span
-                      key="bg-badge"
-                      initial={{ opacity: 0, scale: 0.4 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.4 }}
-                      transition={springs.snappy}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
-                    >
-                      <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
-                    </motion.span>
-                  ) : null}
-                </AnimatePresence>
+                {/* 后台推理流小圆点：启停由后台流驱动、可能在窗口隐藏时发生，
+                    入场只位移不动 opacity、无 exit；内部脉冲环只在挂载后生效。 */}
+                {backgroundCount > 0 ? (
+                  <motion.span
+                    key="bg-badge"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-[2px] top-[2px] z-10 flex h-[8px] w-[8px] rounded-full bg-accent-fill ring-[1.5px] ring-surface"
+                  >
+                    <span className="animate-pulse-ring absolute inset-0 rounded-full bg-accent-fill/65" />
+                  </motion.span>
+                ) : null}
               </span>
               <Button
                 variant="ghost"
@@ -252,22 +249,20 @@ export function Topbar() {
                 }}
               />
               {/* 对话标题紧跟新建按钮：超长截断，宽度由左簇与右簇之间的剩余
-                  空间决定。标题的有无是结构变化，走 AP 淡入淡出；标题文字
-                  本身变化（换会话、改名）key 不变，原地更新不重播动画。 */}
-              <AnimatePresence>
-                {threadTitle ? (
-                  <motion.span
-                    key="thread-title"
-                    initial={{ opacity: 0, x: -4 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -4 }}
-                    transition={springs.snappy}
-                    className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink"
-                  >
-                    {threadTitle}
-                  </motion.span>
-                ) : null}
-              </AnimatePresence>
+                  空间决定。标题的有无由后端自动命名推送驱动（可能在窗口
+                  隐藏时到达），入场只位移、无 exit；标题文字本身变化（换
+                  会话、改名）key 不变，原地更新不重播动画。 */}
+              {threadTitle ? (
+                <motion.span
+                  key="thread-title"
+                  initial={{ x: -4 }}
+                  animate={{ x: 0 }}
+                  transition={springs.snappy}
+                  className="ml-2 min-w-0 truncate text-[13px] font-semibold tracking-[-0.01em] text-ink"
+                >
+                  {threadTitle}
+                </motion.span>
+              ) : null}
             </motion.div>
           ) : null}
         </AnimatePresence>
@@ -277,13 +272,14 @@ export function Topbar() {
             {/* 状态不再单独占一枚点：颜色信号并入右侧启停按钮的图标色
                 （见 StatusGlyph），簇里只剩读数与按钮。 */}
             <RateReadout tps={readoutTps} show={showRate} />
-            {/* 分隔线跟读数同节奏收放：常驻挂载只切宽度/外边距/透明度，
-                360ms + ease-spring 与 RateReadout 对齐，不再瞬现瞬没。 */}
+            {/* 分隔线跟读数同节奏收放：常驻挂载只切宽度/外边距，透明度恒定
+                ——showRate 由轮询驱动，opacity 过渡会在窗口隐藏时冻结在
+                首帧；360ms + ease-spring 与 RateReadout 对齐。 */}
             <span
               aria-hidden="true"
               className={cx(
-                "h-3.5 shrink-0 bg-line-strong/60 transition-[width,margin,opacity] duration-[360ms] ease-[var(--ease-spring)]",
-                showRate ? "mx-1 w-px opacity-100" : "mx-0 w-0 opacity-0",
+                "h-3.5 shrink-0 bg-line-strong/60 transition-[width,margin] duration-[360ms] ease-[var(--ease-spring)]",
+                showRate ? "mx-1 w-px" : "mx-0 w-0",
               )}
             />
             <StatusGlyph
@@ -484,28 +480,24 @@ function StatusGlyph({
       >
         <span className="min-w-0 overflow-hidden">{name}</span>
       </span>
-      {/* 中央图标随 phase 交叉淡入：两枚图标绝对定位叠在同一格，出入场同时
-          跑——不用 mode="wait"，启停反馈不会先空一拍再换图标；配一点微
-          scale 让切换有手感。key 把 starting 单独标成 spinner：running 与
-          starting 的 actionIcon 同为 stop，不另设 key 就换不出动画。
-          initial={false} 让首帧不播动画，只有真正的状态切换才动。 */}
+      {/* 中央图标随 phase 以 keyed 重挂载切换：phase 来自 snapshot 轮询，
+          可能在窗口隐藏时切换，入场只位移、无 opacity、无 exit，旧图标
+          即时卸载。key 把 starting 单独标成 spinner：running 与 starting
+          的 actionIcon 同为 stop，不另设 key 就换不出动画。 */}
       <span className="relative grid h-[26px] w-[26px] shrink-0 place-items-center">
-        <AnimatePresence initial={false}>
-          <motion.span
-            key={phase === "starting" ? "spinner" : actionIcon}
-            initial={{ opacity: 0, scale: 0.55 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.55 }}
-            transition={springs.snappy}
-            className="absolute inset-0 grid place-items-center"
-          >
-            {phase === "starting" ? (
-              <Spinner size={12} />
-            ) : (
-              <Icon name={actionIcon} size={11.5} />
-            )}
-          </motion.span>
-        </AnimatePresence>
+        <motion.span
+          key={phase === "starting" ? "spinner" : actionIcon}
+          initial={{ y: 4 }}
+          animate={{ y: 0 }}
+          transition={springs.snappy}
+          className="absolute inset-0 grid place-items-center"
+        >
+          {phase === "starting" ? (
+            <Spinner size={12} />
+          ) : (
+            <Icon name={actionIcon} size={11.5} />
+          )}
+        </motion.span>
       </span>
     </button>
   );

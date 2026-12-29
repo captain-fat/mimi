@@ -335,19 +335,14 @@ export function ModelsPage() {
                         ) : (
                           <span className="text-[10px] text-ink3">{t("models.notInstalled")}</span>
                         )}
-                        <AnimatePresence>
-                          {running ? (
-                            <motion.span
-                              initial={{ opacity: 0, scale: 0 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0 }}
-                              transition={springs.snappy}
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: "var(--good)" }}
-                              title={t("models.engineRunning")}
-                            />
-                          ) : null}
-                        </AnimatePresence>
+                        {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
+                        {running ? (
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: "var(--good)" }}
+                            title={t("models.engineRunning")}
+                          />
+                        ) : null}
                       </span>
                     ),
                   };
@@ -356,64 +351,43 @@ export function ModelsPage() {
             />
           </nav>
           <div className="flex shrink-0 items-center gap-2">
-            <AnimatePresence>
-              {downloads.length ? (
-                <motion.div
-                  key="downloadCenter"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={springs.snappy}
-                  className="inline-flex"
+            {/* 下载中心按钮随任务到达/清空挂载卸载（轮询）：纯位移入场、无 exit；
+                内部 spinner/图标与任务数同为轮询驱动，keyed 重挂载 + 位移入场。 */}
+            {downloads.length ? (
+              <motion.div
+                initial={{ y: 6 }}
+                animate={{ y: 0 }}
+                transition={springs.snappy}
+                className="inline-flex"
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setDownloadsOpen(true)}
                 >
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => setDownloadsOpen(true)}
+                  <motion.span
+                    key={wholeDownloading ? "downloadSpinner" : "downloadIcon"}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="inline-flex items-center justify-center"
                   >
-                    <AnimatePresence mode="wait" initial={false}>
-                      {wholeDownloading ? (
-                        <motion.span
-                          key="downloadSpinner"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 0.12, ease: easings.smooth }}
-                          className="inline-flex items-center justify-center"
-                        >
-                          <Spinner size={11} />
-                        </motion.span>
-                      ) : (
-                        <motion.span
-                          key="downloadIcon"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 0.12, ease: easings.smooth }}
-                          className="inline-flex items-center justify-center"
-                        >
-                          <Icon name="download" size={13.5} />
-                        </motion.span>
-                      )}
-                    </AnimatePresence>
-                    {t("models.downloadCenter")}
-                    <AnimatePresence initial={false}>
-                      {activeTasks.length ? (
-                        <motion.span
-                          key="taskCount"
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: 0.12, ease: easings.smooth }}
-                        >
-                          {` ${activeTasks.length}`}
-                        </motion.span>
-                      ) : null}
-                    </AnimatePresence>
-                  </Button>
-                </motion.div>
-              ) : null}
-            </AnimatePresence>
+                    {wholeDownloading ? <Spinner size={11} /> : <Icon name="download" size={13.5} />}
+                  </motion.span>
+                  {t("models.downloadCenter")}
+                  {activeTasks.length ? (
+                    <motion.span
+                      key="taskCount"
+                      initial={{ y: 3 }}
+                      animate={{ y: 0 }}
+                      transition={springs.snappy}
+                    >
+                      {` ${activeTasks.length}`}
+                    </motion.span>
+                  ) : null}
+                </Button>
+              </motion.div>
+            ) : null}
             <Button size="sm" variant="primary" icon="download" onClick={() => setHubOpen(true)}>
               {t("models.modelHub")}
             </Button>
@@ -487,8 +461,10 @@ export function ModelsPage() {
                 {groups.length === 0 ? (
                   <motion.div
                     key="noGroups"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
+                    // 入场不用 opacity：groups 清零可由引擎卸载等轮询触发
+                    //（窗口隐藏时透明度动画冻结在首帧）。
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
                     exit={{ opacity: 0 }}
                     transition={{ duration: 0.16, ease: easings.smooth }}
                     className="py-10 text-center text-[11.5px] text-ink3"
@@ -514,24 +490,19 @@ export function ModelsPage() {
                           />
                           <span className="text-ink2">{group.engine.name}</span>
                           <span className="num font-mono">{group.rows.length}</span>
-                          <AnimatePresence>
-                            {group.engine.runtime.state !== "stopped" &&
-                            group.engine.runtime.state !== "failed" ? (
-                              <motion.span
-                                initial={{ opacity: 0, scale: 0 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0 }}
-                                transition={springs.snappy}
-                                className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
-                                style={{
-                                  backgroundColor:
-                                    group.engine.runtime.state === "ready"
-                                      ? "var(--good)"
-                                      : "var(--warn)",
-                                }}
-                              />
-                            ) : null}
-                          </AnimatePresence>
+                          {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
+                          {group.engine.runtime.state !== "stopped" &&
+                          group.engine.runtime.state !== "failed" ? (
+                            <span
+                              className="h-1.5 w-1.5 rounded-full transition-colors duration-200"
+                              style={{
+                                backgroundColor:
+                                  group.engine.runtime.state === "ready"
+                                    ? "var(--good)"
+                                    : "var(--warn)",
+                              }}
+                            />
+                          ) : null}
                         </div>
                       ) : null}
                       <AnimatePresence mode="popLayout">
@@ -794,8 +765,10 @@ function ModelRowView({
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      // 入场不用 opacity：下载完成→snapshot 刷新可使新行在窗口隐藏时挂载
+      //（WKWebView 透明度动画冻结在首帧＝空白行，同 Chat 消息入场教训）。
+      initial={{ y: 8 }}
+      animate={{ y: 0 }}
       exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.16, ease: easings.exit } }}
       transition={{
         delay: Math.min(index, 10) * 0.034,
@@ -838,99 +811,90 @@ function ModelRowView({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <AnimatePresence mode="wait" initial={false}>
-          {current && loaded ? (
+        {/* 状态徽标五分支与主操作按钮随引擎运行态（轮询）互斥切换：keyed 重挂载 +
+            纯位移入场、无 exit；冻结的位移只是偏移几像素，仍可见。 */}
+        {current && loaded ? (
+          <motion.span
+            key="inUse"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
+            {t("models.inUse")}
+          </motion.span>
+        ) : speech ? (
+          <motion.span
+            key="speech"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center"
+          >
+            <Pill className="h-[20px] px-1.5 text-[9.5px]">{t("models.speechModelPill")}</Pill>
+          </motion.span>
+        ) : imageDefault ? (
+          <motion.span
+            key="imageDefault"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center"
+          >
+            <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
+              {t("models.imageDefaultTag")}
+            </Pill>
+          </motion.span>
+        ) : loaded ? (
+          <motion.span
+            key="loaded"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
+          >
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
+            {t("models.loaded")}
+          </motion.span>
+        ) : lastUsed ? (
+          <motion.span
+            key="lastUsed"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="text-[9.5px] text-ink3"
+          >
+            {t("models.lastUsed")}
+          </motion.span>
+        ) : null}
+        {speech ? null : model.capabilities.includes("image") ? (
+          imageDefault ? null : (
             <motion.span
-              key="inUse"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
-            >
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
-              {t("models.inUse")}
-            </motion.span>
-          ) : speech ? (
-            <motion.span
-              key="speech"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="inline-flex items-center"
-            >
-              <Pill className="h-[20px] px-1.5 text-[9.5px]">{t("models.speechModelPill")}</Pill>
-            </motion.span>
-          ) : imageDefault ? (
-            <motion.span
-              key="imageDefault"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="inline-flex items-center"
-            >
-              <Pill tone="accent" className="h-[18px] px-1.5 text-[9.5px]">
-                {t("models.imageDefaultTag")}
-              </Pill>
-            </motion.span>
-          ) : loaded ? (
-            <motion.span
-              key="loaded"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10.5px] font-medium text-ink2"
-            >
-              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
-              {t("models.loaded")}
-            </motion.span>
-          ) : lastUsed ? (
-            <motion.span
-              key="lastUsed"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="text-[9.5px] text-ink3"
-            >
-              {t("models.lastUsed")}
-            </motion.span>
-          ) : null}
-        </AnimatePresence>
-        <AnimatePresence mode="wait" initial={false}>
-          {speech ? null : model.capabilities.includes("image") ? (
-            imageDefault ? null : (
-              <motion.span
-                key="setImage"
-                initial={{ opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={springs.snappy}
-                className="inline-flex"
-              >
-                <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
-                  {t("models.setAsImageModel")}
-                </Button>
-              </motion.span>
-            )
-          ) : loaded ? null : (
-            <motion.span
-              key="use"
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
+              key="setImage"
+              initial={{ y: 3 }}
+              animate={{ y: 0 }}
               transition={springs.snappy}
               className="inline-flex"
             >
-              <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
-                {t("models.useAction")}
+              <Button size="sm" variant="primary" icon="image" loading={busy} onClick={onUse}>
+                {t("models.setAsImageModel")}
               </Button>
             </motion.span>
-          )}
-        </AnimatePresence>
+          )
+        ) : loaded ? null : (
+          <motion.span
+            key="use"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="inline-flex"
+          >
+            <Button size="sm" variant="primary" icon="play" loading={busy} onClick={onUse}>
+              {t("models.useAction")}
+            </Button>
+          </motion.span>
+        )}
         <IconButton
           size="iconMd"
           variant="secondary"
@@ -1335,13 +1299,13 @@ function ModelSettingsModal({
           onChange={(next) => setAliasDraft(next)}
         />
 
-        <AnimatePresence mode="wait" initial={false}>
+        {/* 主体形态随加载/引擎状态（轮询）切换，模态打开期间窗口可能隐藏：
+            keyed 重挂载 + 位移入场、无 exit。 */}
           <motion.div
             key={bodyForm}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: easings.smooth }}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
           >
             {omlxIdle ? (
               <SettingsNote>
@@ -1472,7 +1436,6 @@ function ModelSettingsModal({
               </div>
             ) : null}
           </motion.div>
-        </AnimatePresence>
       </div>
     </Modal>
   );
@@ -1785,20 +1748,18 @@ function DownloadTaskCard({
             {t("models.incrementalUpdate")}
           </Pill>
         ) : null}
-        <AnimatePresence mode="wait" initial={false}>
-          {status === null ? null : (
-            <motion.span
-              key={`${statusTone}:${status}`}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={springs.snappy}
-              className="ml-auto inline-flex items-center"
-            >
-              <Pill tone={statusTone}>{status}</Pill>
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {/* 下载状态 Pill 随任务状态/阶段（轮询）切换：keyed 重挂载 + 位移入场、无 exit。 */}
+        {status === null ? null : (
+          <motion.span
+            key={`${statusTone}:${status}`}
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="ml-auto inline-flex items-center"
+          >
+            <Pill tone={statusTone}>{status}</Pill>
+          </motion.span>
+        )}
       </div>
       <div className="mt-1 flex items-center gap-2 text-[10px] text-ink3">
         <span className="font-mono">
@@ -1811,38 +1772,33 @@ function DownloadTaskCard({
         {task.state === "done" && task.updating && task.total === 0 ? null : (
           <span className="font-mono">{Math.round(fraction * 100)}%</span>
         )}
-        <AnimatePresence initial={false}>
-          {etaSeconds === null ? null : (
-            <motion.span
-              key="eta"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15, ease: easings.smooth }}
-              className="font-mono"
-            >
-              {t("models.etaRemaining", { time: eta(etaSeconds) })}
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <AnimatePresence mode="wait" initial={false}>
+        {/* ETA 与按钮组随进度/状态轮询切换：keyed 重挂载 + 位移入场、无 exit。 */}
+        {etaSeconds === null ? null : (
           <motion.span
-            key={active ? "active" : task.state === "paused" ? "paused" : "settled"}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12, ease: easings.smooth }}
-            className="ml-auto flex items-center gap-1"
+            key="eta"
+            initial={{ y: 3 }}
+            animate={{ y: 0 }}
+            transition={springs.snappy}
+            className="font-mono"
           >
-            {active ? <IconButton icon="pause" label={t("models.pause")} onClick={onPause} /> : null}
-            {resumable ? <IconButton icon="play" label={t("models.resume")} onClick={onResume} /> : null}
-            {active || task.state === "paused" ? (
-              <IconButton icon="close" label={t("models.cancel")} onClick={onCancel} />
-            ) : (
-              <IconButton icon="trash" label={t("models.clearRecord")} onClick={onRemove} />
-            )}
+            {t("models.etaRemaining", { time: eta(etaSeconds) })}
           </motion.span>
-        </AnimatePresence>
+        )}
+        <motion.span
+          key={active ? "active" : task.state === "paused" ? "paused" : "settled"}
+          initial={{ y: 3 }}
+          animate={{ y: 0 }}
+          transition={springs.snappy}
+          className="ml-auto flex items-center gap-1"
+        >
+          {active ? <IconButton icon="pause" label={t("models.pause")} onClick={onPause} /> : null}
+          {resumable ? <IconButton icon="play" label={t("models.resume")} onClick={onResume} /> : null}
+          {active || task.state === "paused" ? (
+            <IconButton icon="close" label={t("models.cancel")} onClick={onCancel} />
+          ) : (
+            <IconButton icon="trash" label={t("models.clearRecord")} onClick={onRemove} />
+          )}
+        </motion.span>
       </div>
       {/* Bar and error slot stay mounted in every state: dropping the bar on
           "done" or popping an error line on "failed" resizes this card and
@@ -1983,13 +1939,13 @@ function DraftBindingModal({
           ) : null}
         </AnimatePresence>
 
-        <AnimatePresence mode="wait" initial={false}>
+        {/* 主体形态随加载/错误/选项（打开时加载、引擎状态轮询）切换，模态打开
+            期间窗口可能隐藏：keyed 重挂载 + 位移入场、无 exit。 */}
           <motion.div
             key={bodyForm}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: easings.smooth }}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
           >
             {loading ? (
               <div className="flex h-[160px] items-center justify-center text-[11px] text-ink3">
@@ -2061,7 +2017,6 @@ function DraftBindingModal({
               )
             ) : null}
           </motion.div>
-        </AnimatePresence>
       </div>
     </Modal>
   );

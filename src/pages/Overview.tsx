@@ -581,9 +581,8 @@ export function OverviewPage() {
         <motion.div
           key="onboarding"
           className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]"
-          initial={{ opacity: 0, scale: 0.985 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.985, transition: { duration: 0.2 } }}
+          initial={{ y: 6, scale: 0.985 }}
+          animate={{ y: 0, scale: 1 }}
           transition={springs.gentle}
         >
           <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] items-center justify-center px-5 pb-4 pt-4">
@@ -598,9 +597,8 @@ export function OverviewPage() {
         <motion.div
           key="dashboard"
           className="flex h-full min-h-0 flex-col overflow-hidden bg-canvas bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_4.5%,transparent),transparent_72%)] dark:bg-[radial-gradient(ellipse_75%_42%_at_50%_-12%,color-mix(in_oklab,var(--accent)_7.5%,transparent),transparent_72%)]"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          initial={{ y: 6 }}
+          animate={{ y: 0 }}
           transition={{ duration: 0.18 }}
         >
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[1360px] flex-col gap-3 px-5 pb-4 pt-4">
@@ -725,9 +723,8 @@ export function OverviewPage() {
                 {running ? (
                   <motion.div
                     key="go-chat"
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.16 }}
                   >
                     <Magnetic>
@@ -744,9 +741,8 @@ export function OverviewPage() {
                 ) : (
                   <motion.div
                     key="start-engine"
-                    initial={{ opacity: 0, scale: 0.96 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.96 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.16 }}
                   >
                     <Magnetic>
@@ -768,9 +764,8 @@ export function OverviewPage() {
                   {selectGroups.length > 0 ? (
                     <motion.div
                       key="model-select"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
+                      initial={{ y: 3 }}
+                      animate={{ y: 0 }}
                       transition={{ duration: 0.16 }}
                     >
                       <Select
@@ -795,9 +790,8 @@ export function OverviewPage() {
                     // 「设置 → 模型」的引导按钮。
                     <motion.div
                       key="no-chat-models"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
+                      initial={{ y: 3 }}
+                      animate={{ y: 0 }}
                       transition={{ duration: 0.16 }}
                     >
                       <Button
@@ -861,9 +855,8 @@ export function OverviewPage() {
                   <motion.span
                     key="pending"
                     className="num ml-auto min-w-0 truncate text-[10.5px] font-medium text-ink3"
-                    initial={{ opacity: 0, x: 6 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: 6 }}
+                    initial={{ x: 6 }}
+                    animate={{ x: 0 }}
                     transition={{ duration: 0.18 }}
                   >
                     {t("overview.pendingTokens", { count: tokens(prefill.pendingTokens) })}
@@ -937,9 +930,8 @@ export function OverviewPage() {
                       "num text-[26px] leading-none font-semibold tracking-[-0.035em]",
                       ceiling || contextDisplay > 0 ? "text-ink" : "text-ink3",
                     )}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
                   >
                     {ceiling
@@ -953,9 +945,8 @@ export function OverviewPage() {
                   <motion.div
                     key={ceiling ? "ceiling" : contextDisplay > 0 ? "tokens" : "empty"}
                     className="num mt-1 truncate text-[11px] font-medium text-ink3"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
                   >
                     {ceiling
@@ -1029,9 +1020,8 @@ export function OverviewPage() {
                           : "empty"
                     }
                     className="num mt-1 truncate text-[11px] font-medium text-ink3"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
                   >
                     {running && memoryBytes
@@ -1098,9 +1088,8 @@ export function OverviewPage() {
                   <motion.div
                     key={cacheHitInfo.source ?? "none"}
                     className="mt-1 truncate text-[11px] font-medium text-ink3"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ y: 3 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
                   >
                     {cacheHitInfo.source === "engine"
@@ -1156,9 +1145,8 @@ export function OverviewPage() {
                         "inline-flex items-center gap-1.5",
                         activeRows.length > 0 && "text-good",
                       )}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
+                      initial={{ y: 4 }}
+                      animate={{ y: 0 }}
                       transition={{ duration: 0.16 }}
                     >
                       {activeRows.length > 0 ? (
@@ -1318,9 +1306,8 @@ export function OverviewPage() {
                   <motion.div
                     key="empty"
                     className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 py-6 text-center text-[12px] text-ink3 dark:bg-white/[0.025]"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ y: 6 }}
+                    animate={{ y: 0 }}
                     transition={{ duration: 0.16 }}
                   >
                     <Icon name="clock" size={15} className="text-ink3/65" />
@@ -1332,9 +1319,8 @@ export function OverviewPage() {
                   <motion.div
                     key={`list-${filter}`}
                     className="flex min-h-0 flex-1 flex-col"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
+                    initial={{ x: 6 }}
+                    animate={{ x: 0 }}
                     transition={{ duration: 0.16 }}
                   >
                     <RecentRequestsList rows={filteredDone} />
@@ -1420,9 +1406,8 @@ function LiveBadge({ visible }: { color: string; visible: boolean }) {
         <motion.span
           key="live"
           className="inline-flex"
-          initial={{ opacity: 0, scale: 0.7 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.7 }}
+          initial={{ scale: 0.7 }}
+          animate={{ scale: 1 }}
           transition={springs.snappy}
         >
           <Pill tone="accent" dot pulse className="!h-[18px] !px-1.5 !text-[10px]">
@@ -1837,10 +1822,6 @@ function ActiveRequestRow({
                 style={{
                   background: `color-mix(in oklab, ${progress.color} 56%, transparent)`,
                 }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
               />
             ) : (
               <motion.span
@@ -1850,10 +1831,6 @@ function ActiveRequestRow({
                   width: `${Math.max(2, (progress.share ?? 0) * 100)}%`,
                   background: progress.color,
                 }}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.15 }}
               />
             )}
           </AnimatePresence>
@@ -1876,9 +1853,8 @@ function ActiveRequestRow({
             <motion.span
               key="stop"
               className="flex"
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.7 }}
+              initial={{ scale: 0.7 }}
+              animate={{ scale: 1 }}
               transition={springs.snappy}
             >
               <button
@@ -2148,9 +2124,8 @@ function DoneRequestRow({
           <motion.span
             key={copied ? "check" : "dot"}
             className="flex items-center justify-center"
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.6 }}
+            initial={{ scale: 0.6 }}
+            animate={{ scale: 1 }}
             transition={springs.snappy}
           >
             {copied ? (
@@ -2304,10 +2279,6 @@ function StatusTile({
             <motion.span
               key="unit"
               className="num text-[11px] font-medium text-ink3"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.15 }}
             >
               {unit}
             </motion.span>

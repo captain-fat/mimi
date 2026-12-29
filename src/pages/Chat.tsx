@@ -1155,13 +1155,14 @@ const AssistantMessage = memo(function AssistantMessage({
         !streaming && "[content-visibility:auto] [contain-intrinsic-size:auto_180px]",
       )}
     >
+      {/* trace 块随流式到达推理/工具而挂载（可能发生在隐藏窗口）：
+          纯位移入场、无 exit，避免 opacity 冻结在首帧。 */}
       <AnimatePresence initial={false}>
         {showTrace ? (
           <motion.div
             key="trace"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
             transition={springs.gentle}
           >
             <AssistantTrace
@@ -1183,12 +1184,12 @@ const AssistantMessage = memo(function AssistantMessage({
       {speechChunks.length ? (
         <div className="mb-2 space-y-1.5">
           {speechChunks.map((chunk) => (
-            // 分片流式期间逐段到达：仅克制的 opacity 淡入，不动布局。
+            // 分片流式期间逐段到达（可能发生在隐藏窗口）：纯位移入场。
             <motion.div
               key={chunk.path}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.2, ease: easings.out }}
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={springs.gentle}
             >
               <AudioBubble path={chunk.path} note={chunk.note} />
             </motion.div>
@@ -1200,13 +1201,13 @@ const AssistantMessage = memo(function AssistantMessage({
         <MarkdownView text={content} streaming={streaming} />
       ) : null}
 
+      {/* 错误随流结束出现（后台触发）：纯位移入场、无 exit。 */}
       <AnimatePresence initial={false}>
         {message.error ? (
           <motion.div
             key="error"
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
+            initial={{ y: 4 }}
+            animate={{ y: 0 }}
             transition={springs.gentle}
             className="mt-2"
           >
@@ -1215,15 +1216,16 @@ const AssistantMessage = memo(function AssistantMessage({
         ) : null}
       </AnimatePresence>
 
-      {/* 流式结束 → 工作行与操作行交叉淡入互换（mode="wait"：先淡出再淡入）。
+      {/* 流开始 → 工作行淡入（发送是用户动作，窗口必可见，保留 opacity）；
+          流结束 → 工作行即时移除、操作行纯位移入场：流结束可由后台推理
+          触发，exit 冻结在隐藏窗口会（mode="wait" 下）卡住操作行挂载。
           操作行自身的 transition-opacity 只服务 hover 透明度，原样保留。 */}
-      <AnimatePresence mode="wait" initial={false}>
+      <AnimatePresence initial={false}>
         {stream ? (
           <motion.div
             key="working"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
             transition={{ duration: 0.15, ease: easings.smooth }}
             className={cx("space-y-1", hasAboveWorking && "mt-2")}
           >
@@ -1235,10 +1237,9 @@ const AssistantMessage = memo(function AssistantMessage({
         ) : (
           <motion.div
             key="actions"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15, ease: easings.smooth }}
+            initial={{ y: 6 }}
+            animate={{ y: 0 }}
+            transition={springs.gentle}
           >
             <div className="mt-2 flex h-[24px] items-center gap-1.5 text-[11px] text-ink3 opacity-80 transition-opacity duration-150 group-hover:opacity-100">
               {content || message.error ? <CopyButtonIcon text={content} label={t("chat.copyReply")} /> : null}
@@ -1281,13 +1282,13 @@ function WorkingRow({ startedAt }: { startedAt: number }) {
   }, [visible]);
 
   if (!visible) return null;
-  // 流式 350ms 后才挂载：淡入 + 高度展开，避免凭空出现。
+  // 流式 350ms 后才挂载：门控到期可能落在隐藏窗口，纯位移入场，
+  // 避免 opacity 冻结在首帧。
   return (
     <motion.div
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: "auto" }}
+      initial={{ y: 6 }}
+      animate={{ y: 0 }}
       transition={springs.gentle}
-      className="overflow-hidden"
     >
       <ThinkingIndicator
         variant="orbital"
@@ -1577,31 +1578,23 @@ function CopyButtonIcon({ text, label }: { text: string; label: string }) {
         copied && "text-good",
       )}
     >
-      <AnimatePresence mode="wait" initial={false}>
-        {copied ? (
-          <motion.span
-            key="check"
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.6 }}
-            transition={springs.snappy}
-            className="inline-flex"
-          >
-            <Icon name="check" size={11} />
-          </motion.span>
-        ) : (
-          <motion.span
-            key="copy"
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.6 }}
-            transition={springs.snappy}
-            className="inline-flex"
-          >
-            <Icon name="copy" size={11} />
-          </motion.span>
-        )}
-      </AnimatePresence>
+      {/* check 图标由用户点击弹出（窗口必可见，保留 opacity）；回退由
+          1.4s 定时器触发（可能落在隐藏窗口），首次挂载也可能在隐藏窗口：
+          copy 图标即时显形，无出入场。 */}
+      {copied ? (
+        <motion.span
+          initial={{ opacity: 0, scale: 0.6 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={springs.snappy}
+          className="inline-flex"
+        >
+          <Icon name="check" size={11} />
+        </motion.span>
+      ) : (
+        <span className="inline-flex">
+          <Icon name="copy" size={11} />
+        </span>
+      )}
     </button>
   );
 }
@@ -1650,31 +1643,22 @@ function SpeakButton({ text }: { text: string }) {
         playing && "text-accent",
       )}
     >
-      <AnimatePresence mode="wait" initial={false}>
-        {busy ? (
-          <motion.span
-            key="busy"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12, ease: easings.smooth }}
-            className="inline-flex"
-          >
-            <Spinner size={11} />
-          </motion.span>
-        ) : (
-          <motion.span
-            key="speaker"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.12, ease: easings.smooth }}
-            className="inline-flex"
-          >
-            <Icon name="speaker" size={11} />
-          </motion.span>
-        )}
-      </AnimatePresence>
+      {/* busy 图标由用户点击弹出（窗口必可见，保留 opacity）；回退由异步
+          合成完成触发（可能落在隐藏窗口）：speaker 图标即时显形，无出入场。 */}
+      {busy ? (
+        <motion.span
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.12, ease: easings.smooth }}
+          className="inline-flex"
+        >
+          <Spinner size={11} />
+        </motion.span>
+      ) : (
+        <span className="inline-flex">
+          <Icon name="speaker" size={11} />
+        </span>
+      )}
     </button>
   );
 }
@@ -1871,11 +1855,13 @@ function ChatComposer({
                 </button>
               </motion.div>
             ) : startingEngine ? (
+              // 引擎启动是 phase 变化（可能在隐藏窗口完成，冻结的 exit 在
+              // mode="wait" 下会卡住后续 banner 内容）：纯位移入场、无 exit。
+              // 视频/语音切换是用户动作，保留 opacity。
               <motion.div
                 key="starting"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.15, ease: easings.smooth }}
                 className="flex min-w-0 flex-1 items-center gap-2"
               >

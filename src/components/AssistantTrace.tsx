@@ -369,13 +369,13 @@ function ToolDetailCard({ item }: { item: TraceToolItem }) {
         <span className="truncate font-mono text-[10.5px] text-ink3">
           {item.signature}
         </span>
-        <AnimatePresence mode="wait" initial={false}>
+        {/* 工具状态由流式 phase 驱动（可能在隐藏窗口切换）：纯位移入场、无 exit。 */}
+        <AnimatePresence initial={false}>
           {item.status === "running" ? (
             <motion.span
               key="running"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.snappy}
               className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-accent"
             >
@@ -385,9 +385,8 @@ function ToolDetailCard({ item }: { item: TraceToolItem }) {
           ) : item.status === "error" ? (
             <motion.span
               key="error"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.snappy}
               className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-bad"
             >
@@ -397,9 +396,8 @@ function ToolDetailCard({ item }: { item: TraceToolItem }) {
           ) : (
             <motion.span
               key="done"
-              initial={{ opacity: 0, scale: 0.6 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.6 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.snappy}
               className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-ink3"
             >
@@ -552,7 +550,7 @@ export const AssistantTrace = memo(function AssistantTrace({
 
   const runningTool = tools.find((item) => item.status === "running") ?? null;
   const hasError = tools.some((item) => item.status === "error");
-  // trace 头 leading 图标的状态键：图标身份变化时才重挂载交叉淡入；
+  // trace 头 leading 图标的状态键：图标身份变化时才重挂载（位移入场）；
   // 思考中/已完成推理同为 brain，仅颜色经 transition-colors 过渡。
   const leadKey = runningTool
     ? "running"
@@ -607,12 +605,12 @@ export const AssistantTrace = memo(function AssistantTrace({
         )}
       >
         <span className="flex h-[16px] w-[16px] shrink-0 items-center justify-center">
-          <AnimatePresence mode="wait" initial={false}>
+          {/* leading 图标随流式 phase 切换（可能发生在隐藏窗口）：纯位移入场、无 exit。 */}
+          <AnimatePresence initial={false}>
             <motion.span
               key={leadKey}
-              initial={{ opacity: 0, scale: 0.7 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.7 }}
+              initial={{ y: 4 }}
+              animate={{ y: 0 }}
               transition={springs.snappy}
               className="inline-flex items-center justify-center"
             >
@@ -879,12 +877,12 @@ export const AssistantTrace = memo(function AssistantTrace({
                   <div key={item.id} className="flex gap-2">
                     <div className="relative flex w-[16px] shrink-0 flex-col items-center">
                       <span className="flex h-[22px] w-[16px] shrink-0 items-center justify-center">
-                        <AnimatePresence mode="wait" initial={false}>
+                        {/* 步骤状态图标由流式 phase 驱动（可能在隐藏窗口切换）：纯位移入场、无 exit。 */}
+                        <AnimatePresence initial={false}>
                           <motion.span
                             key={item.status}
-                            initial={{ opacity: 0, scale: 0.7 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.7 }}
+                            initial={{ y: 4 }}
+                            animate={{ y: 0 }}
                             transition={springs.snappy}
                             className="inline-flex items-center justify-center"
                           >
@@ -937,13 +935,13 @@ export const AssistantTrace = memo(function AssistantTrace({
                         ) : (
                           <span className="flex-1" />
                         )}
-                        <AnimatePresence mode="wait" initial={false}>
+                        {/* done 对勾/失败标签由流式 phase 驱动（可能在隐藏窗口切换）：纯位移入场、无 exit。 */}
+                        <AnimatePresence initial={false}>
                           {item.status === "done" ? (
                             <motion.span
                               key="done"
-                              initial={{ opacity: 0, scale: 0.5 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                              exit={{ opacity: 0, scale: 0.5 }}
+                              initial={{ y: 4 }}
+                              animate={{ y: 0 }}
                               transition={springs.snappy}
                               className="inline-flex shrink-0 items-center"
                             >
@@ -952,9 +950,8 @@ export const AssistantTrace = memo(function AssistantTrace({
                           ) : item.status === "error" ? (
                             <motion.span
                               key="error"
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
+                              initial={{ y: 4 }}
+                              animate={{ y: 0 }}
                               transition={springs.snappy}
                               className="shrink-0 text-[10.5px] font-medium text-bad"
                             >

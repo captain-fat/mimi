@@ -127,43 +127,40 @@ export function UpdateCard() {
                 <div className="text-[12px] text-ink3">{t("settings.updateReadyDetail")}</div>
               ) : null}
               <div className="flex gap-1.5">
-                {/* 按钮组随状态推进交叉淡入：available→[下载,稍后]、ready→[重启]。 */}
-                <AnimatePresence mode="wait" initial={false}>
-                  {status === "available" ? (
-                    <motion.div
-                      key="available"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={springs.snappy}
-                      className="flex gap-1.5"
+                {/* 按钮组随状态推进切换（下载完成为轮询驱动）：keyed 重挂载纯位移入场、
+                    旧组即时移除；入场不动 opacity，避免窗口不可见时冻结在首帧渲染空白。 */}
+                {status === "available" ? (
+                  <motion.div
+                    key="available"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="flex gap-1.5"
+                  >
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void downloadAndInstall()}
                     >
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void downloadAndInstall()}
-                      >
-                        {t("settings.downloadInstall")}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={dismiss}>
-                        {t("settings.later")}
-                      </Button>
-                    </motion.div>
-                  ) : status === "ready" ? (
-                    <motion.div
-                      key="ready"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={springs.snappy}
-                      className="flex gap-1.5"
-                    >
-                      <Button variant="primary" size="sm" onClick={() => void restartApp()}>
-                        {t("settings.restartToUpdate")}
-                      </Button>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
+                      {t("settings.downloadInstall")}
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={dismiss}>
+                      {t("settings.later")}
+                    </Button>
+                  </motion.div>
+                ) : status === "ready" ? (
+                  <motion.div
+                    key="ready"
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="flex gap-1.5"
+                  >
+                    <Button variant="primary" size="sm" onClick={() => void restartApp()}>
+                      {t("settings.restartToUpdate")}
+                    </Button>
+                  </motion.div>
+                ) : null}
               </div>
             </div>
           </motion.div>

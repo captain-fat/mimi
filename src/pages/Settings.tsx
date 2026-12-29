@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 
 import { AppMark } from "../components/Brand";
 import { PoweredByCard } from "../components/PoweredByCard";
@@ -628,18 +628,17 @@ export function SettingsPage() {
                     active={gateway.running}
                     className="[&>span]:transition-colors [&>span]:duration-200"
                   />
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.span
-                      key={gateway.running ? "running" : "stopped"}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={springs.snappy}
-                      className="text-[12px] font-medium text-ink"
-                    >
-                      {gateway.running ? t("settings.running") : t("settings.notRunning")}
-                    </motion.span>
-                  </AnimatePresence>
+                  {/* 状态文字由 snapshot 轮询驱动：keyed 重挂载纯位移入场、旧文字即时移除；
+                      状态点变色仍走 CSS transition。 */}
+                  <motion.span
+                    key={gateway.running ? "running" : "stopped"}
+                    initial={{ y: 4 }}
+                    animate={{ y: 0 }}
+                    transition={springs.snappy}
+                    className="text-[12px] font-medium text-ink"
+                  >
+                    {gateway.running ? t("settings.running") : t("settings.notRunning")}
+                  </motion.span>
                   <span className="select-text rounded-[6px] bg-well px-2 py-0.5 font-mono text-[11px] text-ink2">
                     {gatewayBase}
                   </span>

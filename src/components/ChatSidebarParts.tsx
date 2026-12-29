@@ -1117,9 +1117,10 @@ export function ChatSessionGroup({
   return (
     <motion.div
       layout="position"
-      initial={reduced ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={reduced ? undefined : { opacity: 0, scale: 0.98 }}
+      // 入场只用位移不动 opacity：分组成员随 snapshot 轮询变化（后台到达的新会话、
+      // 跨日重分组），窗口不可见时透明度动画会冻结在首帧、整组渲染空白。
+      initial={reduced ? false : { y: 4 }}
+      animate={{ y: 0 }}
       transition={reduced ? { duration: 0 } : springs.gentle}
       className={cx("flex flex-col", className)}
     >
@@ -1212,20 +1213,10 @@ export function ChatSessionGroup({
           )}
         >
           <span className="min-w-0 flex-1 truncate">{title}</span>
-          <AnimatePresence mode="wait" initial={false}>
-            {showCollapsedSignal ? (
-              <motion.span
-                key={collapsedStatus}
-                initial={reduced ? false : { scale: 0.7, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={reduced ? undefined : { scale: 0.7, opacity: 0 }}
-                transition={reduced ? { duration: 0 } : springs.snappy}
-                className="inline-flex shrink-0 items-center justify-center"
-              >
-                <StatusGlyph status={collapsedStatus} reduced={reduced} compact />
-              </motion.span>
-            ) : null}
-          </AnimatePresence>
+          {/* 状态徽标由 running/unread 轮询驱动：即时显形，不动 opacity 入场/退场。 */}
+          {showCollapsedSignal ? (
+            <StatusGlyph status={collapsedStatus} reduced={reduced} compact />
+          ) : null}
           {collapsible ? (
             <motion.span
               animate={{ rotate: isOpen ? 90 : 0 }}
@@ -1638,8 +1629,11 @@ export function ChatSessionItem({
   return (
     <motion.div
       layout
-      initial={reduced ? false : { opacity: 0, y: 4, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
+      // 入场不用 opacity：会话行随 snapshot 轮询首显（面板窗口可在主窗口
+      // 隐藏时发消息），WKWebView 隐藏窗口会把透明度动画冻结在首帧（同
+      // Chat 消息入场的教训）。冻结时仅偏移、仍可见。
+      initial={reduced ? false : { y: 4, scale: 0.98 }}
+      animate={{ y: 0, scale: 1 }}
       exit={
         reduced
           ? undefined

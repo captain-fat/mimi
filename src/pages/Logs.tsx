@@ -252,40 +252,38 @@ export function LogsPage() {
           }}
           className="bg-well min-h-0 flex-1 overflow-auto px-4 py-2.5"
         >
-          <AnimatePresence mode="wait" initial={false}>
-            {filtered.length === 0 ? (
-              <motion.div
-                key="empty"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={springs.snappy}
+          {/* 空态↔列表切换由日志到达轮询驱动：keyed 重挂载纯位移入场、旧态即时移除；
+              入场不动 opacity，避免窗口不可见时冻结在首帧渲染空白。 */}
+          {filtered.length === 0 ? (
+            <motion.div
+              key="empty"
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="h-full"
+            >
+              <Empty
+                icon="terminal"
+                title={logs.length ? t("logs.noMatchLines") : t("logs.waitingForEngine")}
+                detail={logs.length ? t("logs.adjustFilters") : t("logs.engineLogsHint")}
                 className="h-full"
-              >
-                <Empty
-                  icon="terminal"
-                  title={logs.length ? t("logs.noMatchLines") : t("logs.waitingForEngine")}
-                  detail={logs.length ? t("logs.adjustFilters") : t("logs.engineLogsHint")}
-                  className="h-full"
-                />
-              </motion.div>
-            ) : (
-              <motion.div
-                key="list"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={springs.snappy}
-                className="min-w-full font-mono text-[11.5px] leading-[1.72]"
-              >
-                {rowsReady
-                  ? filtered.map((line) => (
-                      <LogRow key={line.seq} line={line} query={query} />
-                    ))
-                  : null}
-              </motion.div>
-            )}
-          </AnimatePresence>
+              />
+            </motion.div>
+          ) : (
+            <motion.div
+              key="list"
+              initial={{ y: 6 }}
+              animate={{ y: 0 }}
+              transition={springs.snappy}
+              className="min-w-full font-mono text-[11.5px] leading-[1.72]"
+            >
+              {rowsReady
+                ? filtered.map((line) => (
+                    <LogRow key={line.seq} line={line} query={query} />
+                  ))
+                : null}
+            </motion.div>
+          )}
         </div>
         {jumpTop.mounted ? (
           <button
