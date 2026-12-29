@@ -2,7 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useEffect, useMemo, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
@@ -189,65 +189,81 @@ export function GalleryPage() {
           />
         }
         right={
-          manage ? (
-            <>
-              <span className="num font-mono text-[11.5px] font-medium text-ink3">
-                {t("gallery.selectedCount", { count: selectedItems.length })}
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={visible.length === 0}
-                onClick={toggleSelectAll}
+          <AnimatePresence mode="wait" initial={false}>
+            {manage ? (
+              <motion.div
+                key="manage"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                transition={springs.popover}
+                className="flex items-center gap-2"
               >
-                {t("gallery.selectAll")}
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                disabled={selectedItems.length === 0}
-                loading={deleting}
-                onClick={() => setPendingDelete(selectedItems.map((item) => item.path))}
+                <span className="num font-mono text-[11.5px] font-medium text-ink3">
+                  {t("gallery.selectedCount", { count: selectedItems.length })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={visible.length === 0}
+                  onClick={toggleSelectAll}
+                >
+                  {t("gallery.selectAll")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={selectedItems.length === 0}
+                  loading={deleting}
+                  onClick={() => setPendingDelete(selectedItems.map((item) => item.path))}
+                >
+                  {t("gallery.delete")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={exitManage}>
+                  {t("gallery.done")}
+                </Button>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="normal"
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
+                transition={springs.popover}
+                className="flex items-center gap-2"
               >
-                {t("gallery.delete")}
-              </Button>
-              <Button size="sm" variant="ghost" onClick={exitManage}>
-                {t("gallery.done")}
-              </Button>
-            </>
-          ) : (
-            <>
-              <span className="num font-mono text-[11.5px] font-medium text-ink3">
-                {t(tab === "image" ? "gallery.imageCount" : "gallery.videoCount", {
-                  count: visible.length,
-                })}
-              </span>
-              <IconButton
-                size="iconMd"
-                variant="ghost"
-                icon="refresh"
-                label={t("gallery.refresh")}
-                onClick={() => void refresh()}
-              />
-              <IconButton
-                size="iconMd"
-                variant="ghost"
-                icon="folder"
-                label={t(tab === "image" ? "gallery.openImageDir" : "gallery.openVideoDir")}
-                onClick={() => {
-                  if (mediaDir) reveal(mediaDir);
-                }}
-              />
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={visible.length === 0}
-                onClick={() => setManage(true)}
-              >
-                {t("gallery.manage")}
-              </Button>
-            </>
-          )
+                <span className="num font-mono text-[11.5px] font-medium text-ink3">
+                  {t(tab === "image" ? "gallery.imageCount" : "gallery.videoCount", {
+                    count: visible.length,
+                  })}
+                </span>
+                <IconButton
+                  size="iconMd"
+                  variant="ghost"
+                  icon="refresh"
+                  label={t("gallery.refresh")}
+                  onClick={() => void refresh()}
+                />
+                <IconButton
+                  size="iconMd"
+                  variant="ghost"
+                  icon="folder"
+                  label={t(tab === "image" ? "gallery.openImageDir" : "gallery.openVideoDir")}
+                  onClick={() => {
+                    if (mediaDir) reveal(mediaDir);
+                  }}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={visible.length === 0}
+                  onClick={() => setManage(true)}
+                >
+                  {t("gallery.manage")}
+                </Button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         }
       />
 
@@ -255,89 +271,144 @@ export function GalleryPage() {
         ref={setScrollRoot}
         className="mx-auto w-full max-w-[1120px] min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-8 pt-4"
       >
-        {visible.length === 0 ? (
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={springs.gentle}
-            className="surface-card flex min-h-[calc(100vh-240px)] items-center justify-center rounded-card"
-          >
-            <Empty
-              icon={tab === "image" ? "image" : "film"}
-              title={tab === "image" ? t("gallery.emptyImages") : t("gallery.emptyVideos")}
-              detail={
-                <>
-                  {tab === "image" ? t("gallery.emptyImagesHint") : t("gallery.emptyVideosHint")}
-                  <br />
-                  {t("gallery.baseImagesNote")}
-                </>
-              }
-              action={
-                <Button size="sm" variant="primary" pill onClick={() => setPage("chat")}>
-                  {t("gallery.goToChat")}
-                </Button>
-              }
-            />
-          </motion.div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-            {visible.map((item) =>
+        <div className="relative grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <AnimatePresence mode="popLayout" initial={false}>
+            {visible.map((item, index) =>
               item.kind === "image" ? (
-                <button
+                <motion.div
                   key={item.id}
-                  type="button"
-                  onClick={() => (manage ? toggleSelect(item.id) : setActive(item))}
-                  className={cx(
-                    "surface-card group relative aspect-square overflow-hidden rounded-card transition-transform duration-200 hover:scale-[1.01] tactile",
-                    manage && selected.has(item.id) && "ring-2 ring-accent-ring",
-                  )}
+                  layout
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.16 } }}
+                  transition={springs.gentle}
+                  className="grid"
                 >
-                  <LocalImage
-                    path={item.path}
-                    lazyRoot={scrollRoot}
-                    className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
-                  />
-                  {manage ? <SelectionBadge selected={selected.has(item.id)} /> : null}
-                  <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3.5 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
-                    {item.model}
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => (manage ? toggleSelect(item.id) : setActive(item))}
+                    className="surface-card group relative aspect-square overflow-hidden rounded-card transition-transform duration-200 hover:scale-[1.01] tactile"
+                  >
+                    <LocalImage
+                      path={item.path}
+                      lazyRoot={scrollRoot}
+                      className="h-full w-full object-cover transition-transform duration-300 ease-[var(--ease-spring)] group-hover:scale-[1.03]"
+                    />
+                    <AnimatePresence initial={false}>
+                      {manage ? (
+                        <SelectionBadge
+                          key="badge"
+                          selected={selected.has(item.id)}
+                          delay={Math.min(index, 12) * 0.02}
+                        />
+                      ) : null}
+                    </AnimatePresence>
+                    <div className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/75 via-black/35 to-transparent px-3.5 pb-2.5 pt-8 text-left text-[11px] font-medium text-white backdrop-blur-[2px] transition-transform duration-200 ease-[var(--ease-spring)] group-hover:translate-y-0">
+                      {item.model}
+                    </div>
+                    <AnimatePresence initial={false}>
+                      {manage && selected.has(item.id) ? (
+                        <motion.span
+                          key="selection-ring"
+                          aria-hidden="true"
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
+                          transition={springs.snappy}
+                          className="pointer-events-none absolute inset-0 rounded-card border-2 border-accent-ring"
+                        />
+                      ) : null}
+                    </AnimatePresence>
+                  </button>
+                </motion.div>
               ) : (
-                <button
+                <motion.div
                   key={item.id}
-                  type="button"
-                  onClick={() => (manage ? toggleSelect(item.id) : setActive(item))}
-                  className={cx(
-                    "surface-card group relative aspect-square overflow-hidden rounded-card !bg-black text-ink3 transition-transform duration-200 hover:scale-[1.01] tactile",
-                    manage && selected.has(item.id) && "ring-2 ring-accent-ring",
-                  )}
+                  layout
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.16 } }}
+                  transition={springs.gentle}
+                  className="grid"
                 >
-                  <video
-                    muted
-                    preload="metadata"
-                    src={convertFileSrc(item.path)}
-                    onLoadedMetadata={(event) => {
-                      const video = event.currentTarget;
-                      if (video.duration > 0) {
-                        video.currentTime = Math.min(0.1, video.duration / 2);
-                      }
-                    }}
-                    className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
-                  />
-                  {manage ? <SelectionBadge selected={selected.has(item.id)} /> : null}
-                  <span className="absolute inset-0 flex items-center justify-center">
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
-                      <Icon name="play" size={13} />
+                  <button
+                    type="button"
+                    onClick={() => (manage ? toggleSelect(item.id) : setActive(item))}
+                    className="surface-card group relative aspect-square overflow-hidden rounded-card !bg-black text-ink3 transition-transform duration-200 hover:scale-[1.01] tactile"
+                  >
+                    <video
+                      muted
+                      preload="metadata"
+                      src={convertFileSrc(item.path)}
+                      onLoadedMetadata={(event) => {
+                        const video = event.currentTarget;
+                        if (video.duration > 0) {
+                          video.currentTime = Math.min(0.1, video.duration / 2);
+                        }
+                      }}
+                      className="h-full w-full object-cover opacity-90 transition-opacity group-hover:opacity-100"
+                    />
+                    <AnimatePresence initial={false}>
+                      {manage ? (
+                        <SelectionBadge
+                          key="badge"
+                          selected={selected.has(item.id)}
+                          delay={Math.min(index, 12) * 0.02}
+                        />
+                      ) : null}
+                    </AnimatePresence>
+                    <span className="absolute inset-0 flex items-center justify-center">
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform duration-200 ease-[var(--ease-spring-snappy)] group-hover:scale-110">
+                        <Icon name="play" size={13} />
+                      </span>
                     </span>
-                  </span>
-                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
-                    {item.path.split("/").pop()}
-                  </span>
-                </button>
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/70 to-transparent px-3 pb-2 pt-6 text-left font-mono text-[9.5px] text-white">
+                      {item.path.split("/").pop()}
+                    </span>
+                    <AnimatePresence initial={false}>
+                      {manage && selected.has(item.id) ? (
+                        <motion.span
+                          key="selection-ring"
+                          aria-hidden="true"
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
+                          transition={springs.snappy}
+                          className="pointer-events-none absolute inset-0 rounded-card border-2 border-accent-ring"
+                        />
+                      ) : null}
+                    </AnimatePresence>
+                  </button>
+                </motion.div>
               ),
             )}
-          </div>
-        )}
+          </AnimatePresence>
+          {visible.length === 0 ? (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={springs.gentle}
+              className="surface-card col-span-full flex min-h-[calc(100vh-240px)] items-center justify-center rounded-card"
+            >
+              <Empty
+                icon={tab === "image" ? "image" : "film"}
+                title={tab === "image" ? t("gallery.emptyImages") : t("gallery.emptyVideos")}
+                detail={
+                  <>
+                    {tab === "image" ? t("gallery.emptyImagesHint") : t("gallery.emptyVideosHint")}
+                    <br />
+                    {t("gallery.baseImagesNote")}
+                  </>
+                }
+                action={
+                  <Button size="sm" variant="primary" pill onClick={() => setPage("chat")}>
+                    {t("gallery.goToChat")}
+                  </Button>
+                }
+              />
+            </motion.div>
+          ) : null}
+        </div>
       </div>
 
       <Modal
@@ -458,9 +529,13 @@ export function GalleryPage() {
   );
 }
 
-function SelectionBadge({ selected }: { selected: boolean }) {
+function SelectionBadge({ selected, delay = 0 }: { selected: boolean; delay?: number }) {
   return (
-    <span
+    <motion.span
+      initial={{ opacity: 0, scale: 0.4 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.12 } }}
+      transition={{ ...springs.snappy, delay }}
       className={cx(
         "absolute left-2 top-2 flex h-[22px] w-[22px] items-center justify-center rounded-full border transition-colors duration-150",
         selected
@@ -469,6 +544,6 @@ function SelectionBadge({ selected }: { selected: boolean }) {
       )}
     >
       <Icon name="check" size={12} />
-    </span>
+    </motion.span>
   );
 }

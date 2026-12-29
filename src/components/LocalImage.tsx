@@ -5,10 +5,11 @@
 // （midou-ui 不提供图片组件），从原 components/ui.tsx 拆出单独存放。
 
 import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 
-import { cx, Icon } from "midou-ui";
+import { cx, easings, Icon } from "midou-ui";
 
 import { api } from "../lib/api";
 
@@ -73,6 +74,8 @@ export function LocalImage({
   });
   const [assetFailed, setAssetFailed] = useState(false);
   const [failed, setFailed] = useState(false);
+  // 解码完成才显形：配合 onLoad 的 0→1 淡入，兑现「逐张浮现」；换路径即重置。
+  const [loaded, setLoaded] = useState(false);
   const cached = fallback?.path === path ? fallback.url : null;
   // 原生 loading="lazy" 的触发阈值跟网速挂钩，本地盘上 WebKit 几乎立刻全量开读，
   // 画廊几十张图一次性解码就是「突然出现」的卡顿。用 IntersectionObserver 把
@@ -98,6 +101,7 @@ export function LocalImage({
     });
     setAssetFailed(false);
     setFailed(false);
+    setLoaded(false);
     return () => {
       // 卸载或换路径时槽位仍在手：inflight 立即释放；排队中的标记 cancelled，
       // 轮到它时自行让出。两种情况都不能占着槽位不放，否则后续图片永不入队。
@@ -174,7 +178,7 @@ export function LocalImage({
     return <div className={cx("animate-pulse bg-well", placeholderClass)} />;
   }
   return (
-    <img
+    <motion.img
       ref={imgRef}
       src={armed ? (cached ?? convertFileSrc(path)) : undefined}
       alt={armed ? (alt ?? t("common.attachment")) : ""}
@@ -182,7 +186,11 @@ export function LocalImage({
       loading="lazy"
       decoding="async"
       draggable={false}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: loaded ? 1 : 0 }}
+      transition={{ duration: 0.3, ease: easings.smooth }}
       onLoad={() => {
+        setLoaded(true);
         const slot = slotRef.current;
         if (!slot || slot.cancelled || !slot.inflight) return;
         slotRef.current = null;
