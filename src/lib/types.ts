@@ -632,6 +632,7 @@ export interface Tuning {
   draftModel?: string | null;
   maxMemory?: string | null;
   maxContext?: string | null;
+  maxConcurrentRequests?: number | null;
   languageOnly?: boolean | null;
   idleReleaseOff?: boolean | null;
   pleMemory?: string | null;

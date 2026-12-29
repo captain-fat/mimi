@@ -989,6 +989,7 @@ function tuningGroups(engine: string): TuningGroup[] {
         { key: "pleSsdOffload", titleKey: "engines.pleSsdOffloadTitle", detailKey: "engines.pleSsdOffloadDetail", type: "bool" },
         { key: "pleMemory", titleKey: "engines.pleMemoryTitle", detailKey: "engines.pleMemoryDetail", type: "text", placeholder: "2G" },
         { key: "maxMemory", titleKey: "engines.maxMemoryTitle", detailKey: "engines.maxMemoryDetail", type: "text", placeholder: "24G" },
+        { key: "maxConcurrentRequests", titleKey: "engines.maxConcurrentRequestsTitle", detailKey: "engines.maxConcurrentRequestsDetail", type: "number", placeholder: "16" },
         { key: "idleReleaseOff", titleKey: "engines.idleReleaseOffTitle", detailKey: "engines.idleReleaseOffDetail", type: "bool" },
       ],
     });

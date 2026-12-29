@@ -297,6 +297,7 @@ pub struct Tuning {
     pub draft_model: Option<String>,
     pub max_memory: Option<String>,
     pub max_context: Option<String>,
+    pub max_concurrent_requests: Option<u32>,
     pub language_only: Option<bool>,
     pub idle_release_off: Option<bool>,
     pub ple_memory: Option<String>,
@@ -312,6 +313,7 @@ impl Tuning {
                 dflash: Some(true),
                 ple_ssd_offload: Some(true),
                 prefix_cache_disk_gb: Some(20),
+                max_concurrent_requests: Some(16),
                 ..Self::default()
             },
             "omlx" => Self {
@@ -355,6 +357,7 @@ impl Tuning {
                 draft_model,
                 max_memory,
                 max_context,
+                max_concurrent_requests,
                 language_only,
                 idle_release_off,
                 ple_memory,
@@ -384,6 +387,9 @@ impl Tuning {
                 }
                 if let Some(value) = text(&self.max_context) {
                     args.extend(["--max-context".into(), value]);
+                }
+                if let Some(value) = self.max_concurrent_requests {
+                    args.extend(["--max-concurrent-requests".into(), value.to_string()]);
                 }
                 // Both Splash entry points (`install/launcher.py serve` for the
                 // hub layout, `flashcat_serve.py` for the local one) accept and
@@ -716,6 +722,29 @@ mod tests {
         assert_eq!(merged.max_memory.as_deref(), Some("24G"));
         assert_eq!(merged.prefix_cache_disk_gb, Some(20));
         assert_eq!(merged.ple_ssd_offload, Some(true));
+        assert_eq!(merged.max_concurrent_requests, Some(16));
+    }
+
+    #[test]
+    fn splash_defaults_to_sixteen_concurrent_requests() {
+        let defaults = Tuning::defaults_for("splash");
+        assert_eq!(defaults.max_concurrent_requests, Some(16));
+
+        let args = defaults.arguments("splash", Path::new("/tmp/flashcat-tuning-cache"));
+        let position = args
+            .iter()
+            .position(|argument| argument == "--max-concurrent-requests")
+            .expect("the splash default reaches argv");
+        assert_eq!(args.get(position + 1).map(String::as_str), Some("16"));
+
+        // The cap belongs to Splash; other engines never receive its flag.
+        for engine in ["omlx", "mtplx", "mlx-serve"] {
+            let args = Tuning::defaults_for(engine)
+                .arguments(engine, Path::new("/tmp/flashcat-tuning-cache"));
+            assert!(!args
+                .iter()
+                .any(|argument| argument == "--max-concurrent-requests"));
+        }
     }
 
     #[test]
@@ -751,6 +780,11 @@ mod tests {
         const WIRING: &[(&str, &str, &str)] = &[
             ("maxMemory", "splash", "--max-memory"),
             ("maxContext", "splash", "--max-context"),
+            (
+                "maxConcurrentRequests",
+                "splash",
+                "--max-concurrent-requests",
+            ),
             ("languageOnly", "splash", "--language-only"),
             ("idleReleaseOff", "splash", "--idle-release"),
             ("pleMemory", "splash", "--ple-memory"),
@@ -789,6 +823,7 @@ mod tests {
             draft_model: Some("draft".into()),
             max_memory: Some("24G".into()),
             max_context: Some("256K".into()),
+            max_concurrent_requests: Some(16),
             language_only: Some(true),
             idle_release_off: Some(true),
             ple_memory: Some("2G".into()),

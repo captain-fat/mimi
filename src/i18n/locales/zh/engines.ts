@@ -85,6 +85,8 @@ export default {
   pleMemoryDetail: "例如 2G；留空跟随开关",
   maxMemoryTitle: "最大内存",
   maxMemoryDetail: "例如 24G",
+  maxConcurrentRequestsTitle: "最大并发",
+  maxConcurrentRequestsDetail: "同时运行的请求数，1–64；默认 16",
   idleReleaseOffTitle: "常驻权重",
   idleReleaseOffDetail: "空闲时不释放权重",
   maxContextTitle: "最大上下文",
