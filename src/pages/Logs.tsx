@@ -3,6 +3,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "motion/react";
 
 import {
   Button,
@@ -17,6 +18,9 @@ import {
   Toolbar,
   cx,
   copyText,
+  durations,
+  easings,
+  springs,
   toast,
   usePresence,
   useTheme,
@@ -192,7 +196,17 @@ export function LogsPage() {
               icon={paused ? "play" : "pause"}
               onClick={() => setPaused(!paused)}
             >
-              {paused ? t("logs.resume") : t("logs.pause")}
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={paused ? "resume" : "pause"}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={springs.snappy}
+                >
+                  {paused ? t("logs.resume") : t("logs.pause")}
+                </motion.span>
+              </AnimatePresence>
             </Button>
             <Button size="sm" variant="secondary" icon="trash" onClick={() => setClearOpen(true)}>
               {t("logs.clearLogs")}
@@ -209,9 +223,18 @@ export function LogsPage() {
               size={6}
               active={!paused}
             />
-            <span className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-ink2">
-              {paused ? "PAUSED" : "LIVE"}
-            </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={paused ? "paused" : "live"}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={springs.snappy}
+                className="font-mono text-[10.5px] font-semibold tracking-[0.08em] text-ink2"
+              >
+                {paused ? "PAUSED" : "LIVE"}
+              </motion.span>
+            </AnimatePresence>
             {source !== "all" ? (
               <span className="text-[11px] text-ink3">· {sourceLabel}</span>
             ) : null}
@@ -229,22 +252,40 @@ export function LogsPage() {
           }}
           className="bg-well min-h-0 flex-1 overflow-auto px-4 py-2.5"
         >
-          {filtered.length === 0 ? (
-            <Empty
-              icon="terminal"
-              title={logs.length ? t("logs.noMatchLines") : t("logs.waitingForEngine")}
-              detail={logs.length ? t("logs.adjustFilters") : t("logs.engineLogsHint")}
-              className="h-full"
-            />
-          ) : (
-            <div className="min-w-full font-mono text-[11.5px] leading-[1.72]">
-              {rowsReady
-                ? filtered.map((line) => (
-                    <LogRow key={line.seq} line={line} query={query} />
-                  ))
-                : null}
-            </div>
-          )}
+          <AnimatePresence mode="wait" initial={false}>
+            {filtered.length === 0 ? (
+              <motion.div
+                key="empty"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={springs.snappy}
+                className="h-full"
+              >
+                <Empty
+                  icon="terminal"
+                  title={logs.length ? t("logs.noMatchLines") : t("logs.waitingForEngine")}
+                  detail={logs.length ? t("logs.adjustFilters") : t("logs.engineLogsHint")}
+                  className="h-full"
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="list"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={springs.snappy}
+                className="min-w-full font-mono text-[11.5px] leading-[1.72]"
+              >
+                {rowsReady
+                  ? filtered.map((line) => (
+                      <LogRow key={line.seq} line={line} query={query} />
+                    ))
+                  : null}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
         {jumpTop.mounted ? (
           <button
@@ -332,6 +373,8 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
         : "var(--ink3)";
   const [expanded, setExpanded] = useState(false);
   const [wrapped, setWrapped] = useState(false);
+  const [originHeight, setOriginHeight] = useState<number | null>(null);
+  const [collapsedHeight, setCollapsedHeight] = useState<number | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   // 自带换行的记录天然超出一行；长单行按截断后的实际列宽测量。
@@ -360,12 +403,23 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
     ) {
       return;
     }
+    const element = textRef.current;
+    if (element) {
+      setOriginHeight(element.getBoundingClientRect().height);
+      // 折叠高度恒为一行：直接取行高，动画中途连点也不会捕获到错误目标。
+      if (!expanded) setCollapsedHeight(parseFloat(getComputedStyle(element).lineHeight));
+    }
     setExpanded((value) => !value);
   };
 
   return (
-    <div
+    <motion.div
       ref={rowRef}
+      // 入场只用位移不动 opacity：WKWebView 窗口不可见时会把透明度动画停在
+      // 首帧（同 Chat 消息入场的教训），流式新行冻结在 opacity 0 会整行空白。
+      initial={{ y: 4 }}
+      animate={{ y: 0 }}
+      transition={springs.snappy}
       className={cx(
         // 滚动区外的行跳过布局与绘制：日志逐批更新时不为看不见的内容付排版成本。
         "[content-visibility:auto] [contain-intrinsic-size:auto_20px] group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70",
@@ -385,8 +439,13 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
       >
         {line.level}
       </span>
-      <span
+      <motion.span
+        key={expanded ? "open" : "closed"}
         ref={textRef}
+        initial={originHeight !== null ? { height: originHeight } : false}
+        animate={{ height: expanded ? "auto" : collapsedHeight ?? "auto" }}
+        transition={{ duration: durations.normal, ease: easings.smooth }}
+        style={{ overflow: "hidden" }}
         className={cx(
           "min-w-0 flex-1 select-text",
           expanded ? "whitespace-pre-wrap break-all" : "truncate",
@@ -394,7 +453,7 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
         )}
       >
         {highlight(line.text, query)}
-      </span>
+      </motion.span>
       {overflowing ? (
         <span
           title={expanded ? t("logs.collapse") : t("logs.expand")}
@@ -410,7 +469,7 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
           />
         </span>
       ) : null}
-    </div>
+    </motion.div>
   );
 }
 
