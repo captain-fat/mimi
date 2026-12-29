@@ -210,6 +210,18 @@ export function EnginesPage() {
     }
   };
 
+  const stop = async (engine: EngineView) => {
+    setBusy(`stop:${engine.id}`);
+    try {
+      await api.stopEngine(engine.id);
+      toast.success(t("common.engineStopped", { name: engine.name }));
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const setDefault = async (engine: EngineView) => {
     try {
       await api.setDefaultEngine(engine.id);
@@ -308,6 +320,8 @@ export function EnginesPage() {
                 }
                 onInstall={() => openInstall(engine)}
                 onRestart={() => setConfirm(engine)}
+                onStop={() => void stop(engine)}
+                stopping={busy === `stop:${engine.id}`}
                 onSetDefault={() => void setDefault(engine)}
                 onPreset={() => void preset(engine)}
                 onUninstall={() => {
@@ -446,6 +460,8 @@ function EngineRow({
   onToggleMenu,
   onInstall,
   onRestart,
+  onStop,
+  stopping,
   onSetDefault,
   onPreset,
   onUninstall,
@@ -464,6 +480,8 @@ function EngineRow({
   onToggleMenu: () => void;
   onInstall: () => void;
   onRestart: () => void;
+  onStop: () => void;
+  stopping: boolean;
   onSetDefault: () => void;
   onPreset: () => void;
   onUninstall: () => void;
@@ -538,6 +556,17 @@ function EngineRow({
         <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
           {engine.installed ? (
             <>
+              {running ? (
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  icon="stop"
+                  loading={stopping}
+                  onClick={onStop}
+                >
+                  {t("engines.stop")}
+                </Button>
+              ) : null}
               <Button size="xs" variant="secondary" icon="sliders" onClick={onToggle}>
                 {expanded ? t("engines.collapse") : t("engines.configure")}
               </Button>
