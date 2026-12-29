@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **适配 Splash 1.9.2+ 累计预填充指标，恢复预填充速率显示。** Splash 1.9.2+（`/status` `schema_version: 9`）移除了 `metrics.current_prefill_batch`，改为仅报告累计 `metrics.prefill_input_tokens`、`metrics.prefill_wall_ms` 与均速 `metrics.prefill_tokens_per_second`。现在 `ingest_throughput` 通过 `PrefillRateTracker` 差分连续采样的累计计数器还原最近批次的预填充速率（保留对旧版 `current_prefill_batch` 的优先兼容，并在接管已运行引擎或缺少累计字段时以 `prefill_tokens_per_second` 兜底），引擎启停、失活与退出时清理速率基线，恢复概览卡、菜单栏面板、托盘标题、活跃会话行与 `mimi status` 的预填充速率显示；LIVE 徽标仍严格由 `prefill` 相位门控。
+
 ## [3.1.6] - 2026-12-29
 
 本次聚焦对话与界面体验：思考过程与工具调用统一为可折叠时间轴，移除消息模型头；优化流式输出并支持 macOS 120Hz 高刷渲染；完成 midou-ui 0.5.0 迁移、画廊图片并发限流与模型下拉简化。
