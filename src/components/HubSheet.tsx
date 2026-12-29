@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { AnimatePresence, motion } from "motion/react";
 
 import { FamilyMark } from "./FamilyMark";
 import { EngineMark } from "./Brand";
@@ -17,6 +18,7 @@ import {
   Switch,
   Tag,
   cx,
+  springs,
   toast,
 } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
@@ -433,8 +435,16 @@ export function HubSheet({
         </div>
       }
     >
+      <AnimatePresence mode="wait" initial={false}>
       {selectedRepo ? (
-        <div className="space-y-4">
+        <motion.div
+          key="repo-detail"
+          initial={{ opacity: 0, x: 16 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -16 }}
+          transition={springs.gentle}
+          className="space-y-4"
+        >
           <button
             type="button"
             onClick={() => setSelectedRepo(null)}
@@ -510,7 +520,7 @@ export function HubSheet({
                       }
                     }}
                     className={cx(
-                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left",
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left transition-colors duration-150",
                       variant === row.id
                         ? "border-accent-line bg-accent-soft"
                         : "border-line hover:border-line-strong",
@@ -518,11 +528,11 @@ export function HubSheet({
                   >
                     <span
                       className={cx(
-                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors",
                         variant === row.id ? "border-accent bg-accent text-on-accent" : "border-line-strong",
                       )}
                     >
-                      {variant === row.id ? <Icon name="check" size={8} /> : null}
+                      <CheckMark show={variant === row.id} size={8} />
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
                       {row.label}
@@ -572,7 +582,7 @@ export function HubSheet({
                     type="button"
                     onClick={() => setCompanion("")}
                     className={cx(
-                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left",
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left transition-colors duration-150",
                       companion === ""
                         ? "border-accent-line bg-accent-soft"
                         : "border-line hover:border-line-strong",
@@ -580,15 +590,13 @@ export function HubSheet({
                   >
                     <span
                       className={cx(
-                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors",
                         companion === ""
                           ? "border-accent bg-accent text-on-accent"
                           : "border-line-strong",
                       )}
                     >
-                      {companion === "" ? (
-                        <Icon name="check" size={8} />
-                      ) : null}
+                      <CheckMark show={companion === ""} size={8} />
                     </span>
                     <span className="flex-1 text-[11px] text-ink">{t("models.noCompanion")}</span>
                   </button>
@@ -599,7 +607,7 @@ export function HubSheet({
                     type="button"
                     onClick={() => setCompanion(option.id)}
                     className={cx(
-                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left",
+                      "flex w-full items-center gap-3 rounded-[9px] border px-3 py-2 text-left transition-colors duration-150",
                       companion === option.id
                         ? "border-accent-line bg-accent-soft"
                         : "border-line hover:border-line-strong",
@@ -607,15 +615,13 @@ export function HubSheet({
                   >
                     <span
                       className={cx(
-                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border",
+                        "flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition-colors",
                         companion === option.id
                           ? "border-accent bg-accent text-on-accent"
                           : "border-line-strong",
                       )}
                     >
-                      {companion === option.id ? (
-                        <Icon name="check" size={8} />
-                      ) : null}
+                      <CheckMark show={companion === option.id} size={8} />
                     </span>
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
                       {option.label}
@@ -663,6 +669,14 @@ export function HubSheet({
               </div>
 
               <div>
+                <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={sharedMode ? "shared" : "single"}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.16 }}
+                >
                 <div className="mb-1.5 flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-ink">
                     {sharedMode ? t("models.grantTo") : t("models.downloadTo")}
@@ -709,7 +723,7 @@ export function HubSheet({
                             );
                           }}
                           className={cx(
-                            "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium",
+                            "inline-flex h-[30px] items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-medium transition-colors duration-150",
                             selected
                               ? "border-accent-line bg-accent-soft text-ink"
                               : "border-line text-ink2 hover:border-line-strong",
@@ -717,14 +731,14 @@ export function HubSheet({
                         >
                           <EngineMark engine={engine.id} accent={engine.accent} size={16} />
                           {engine.name}
-                          {sharedMode && selected ? (
-                            <Icon name="check" size={10} className="text-accent" />
-                          ) : null}
+                          <CheckMark show={sharedMode && selected} size={10} className="text-accent" />
                         </button>
                       );
                     })}
                   </div>
                 )}
+                </motion.div>
+                </AnimatePresence>
               </div>
             </>
           ) : (
@@ -769,9 +783,16 @@ export function HubSheet({
                   : t("models.downloadSize", { size: bytes(downloadBytes) })}
             </Button>
           </div>
-        </div>
+        </motion.div>
       ) : (
-        <div className="space-y-3">
+        <motion.div
+          key="result-list"
+          initial={{ opacity: 0, x: 16 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -16 }}
+          transition={springs.gentle}
+          className="space-y-3"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
               autoFocus
@@ -841,13 +862,28 @@ export function HubSheet({
 
           {/* 高度固定：搜索在途、空结果与有结果共用同一尺寸，弹窗不再每次搜索跳高度。 */}
           <div className="h-[52vh] overflow-y-auto overflow-x-hidden rounded-[13px] border border-line bg-surface">
+            <AnimatePresence mode="wait" initial={false}>
             {loading ? (
-              <div className="flex h-full items-center justify-center text-[12px] text-ink3">
+              <motion.div
+                key="loading"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="flex h-full items-center justify-center text-[12px] text-ink3"
+              >
                 <Spinner size={13} />
                 <span className="ml-2">{t("models.searching")}</span>
-              </div>
+              </motion.div>
             ) : result?.error ? (
-              <div className="flex h-full flex-col items-center justify-center gap-2.5 px-6 text-center">
+              <motion.div
+                key="error"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="flex h-full flex-col items-center justify-center gap-2.5 px-6 text-center"
+              >
                 <Icon name="warning" size={22} className="text-warn" />
                 <div className="text-[12.5px] leading-5 text-ink3">{result.error}</div>
                 {source === "huggingFace" ? (
@@ -855,14 +891,28 @@ export function HubSheet({
                     {t("models.retryWithMirror")}
                   </Button>
                 ) : null}
-              </div>
+              </motion.div>
             ) : !result || result.items.length === 0 ? (
-              <div className="flex h-full flex-col items-center justify-center text-center">
+              <motion.div
+                key="empty"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="flex h-full flex-col items-center justify-center text-center"
+              >
                 <Icon name="search" size={22} className="text-ink3" />
                 <div className="mt-2 text-[12.5px] text-ink3">{t("models.noHubResults")}</div>
-              </div>
+              </motion.div>
             ) : (
-              result.items.map((item) => (
+              <motion.div
+                key="results"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+              >
+              {result.items.map((item) => (
                 <div
                   key={item.id}
                   className="group flex items-center gap-3 border-b border-line px-4 py-3 transition-colors duration-150 last:border-b-0 hover:bg-well/55"
@@ -936,8 +986,10 @@ export function HubSheet({
                     {t("models.select")}
                   </Button>
                 </div>
-              ))
+              ))}
+              </motion.div>
             )}
+            </AnimatePresence>
           </div>
 
           <div className="flex items-center justify-between">
@@ -962,15 +1014,52 @@ export function HubSheet({
             </Button>
           </div>
 
-          {repoLoading ? (
-            <div className="flex items-center justify-center gap-2 py-1 text-[10px] text-ink3">
-              <Spinner size={10} />
-              {t("models.loadingRepoFiles")}
-            </div>
-          ) : null}
-        </div>
+          <AnimatePresence initial={false}>
+            {repoLoading ? (
+              <motion.div
+                key="repo-loading"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="flex items-center justify-center gap-2 py-1 text-[10px] text-ink3"
+              >
+                <Spinner size={10} />
+                {t("models.loadingRepoFiles")}
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </motion.div>
       )}
+      </AnimatePresence>
     </Modal>
+  );
+}
+
+function CheckMark({
+  show,
+  size,
+  className,
+}: {
+  show: boolean;
+  size: number;
+  className?: string;
+}) {
+  return (
+    <AnimatePresence initial={false}>
+      {show ? (
+        <motion.span
+          key="check"
+          initial={{ scale: 0.5, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0.5, opacity: 0 }}
+          transition={springs.snappy}
+          className={cx("inline-flex items-center justify-center", className)}
+        >
+          <Icon name="check" size={size} />
+        </motion.span>
+      ) : null}
+    </AnimatePresence>
   );
 }
 
