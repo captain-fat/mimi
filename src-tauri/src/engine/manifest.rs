@@ -389,7 +389,10 @@ impl Tuning {
                     args.extend(["--max-context".into(), value]);
                 }
                 if let Some(value) = self.max_concurrent_requests {
-                    args.extend(["--max-concurrent-requests".into(), value.to_string()]);
+                    args.extend([
+                        "--max-concurrent-requests".into(),
+                        value.clamp(1, 64).to_string(),
+                    ]);
                 }
                 // Both Splash entry points (`install/launcher.py serve` for the
                 // hub layout, `flashcat_serve.py` for the local one) accept and
@@ -723,6 +726,29 @@ mod tests {
         assert_eq!(merged.prefix_cache_disk_gb, Some(20));
         assert_eq!(merged.ple_ssd_offload, Some(true));
         assert_eq!(merged.max_concurrent_requests, Some(16));
+    }
+
+    #[test]
+    fn max_concurrent_requests_is_clamped_to_splash_range() {
+        for (input, expected) in [
+            (0, "1"),
+            (1, "1"),
+            (16, "16"),
+            (64, "64"),
+            (65, "64"),
+            (u32::MAX, "64"),
+        ] {
+            let tuning = Tuning {
+                max_concurrent_requests: Some(input),
+                ..Tuning::default()
+            };
+            let args = tuning.arguments("splash", Path::new("/tmp/flashcat-tuning-cache"));
+            let position = args
+                .iter()
+                .position(|argument| argument == "--max-concurrent-requests")
+                .expect("the splash range reaches argv");
+            assert_eq!(args.get(position + 1).map(String::as_str), Some(expected));
+        }
     }
 
     #[test]
