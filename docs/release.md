@@ -7,6 +7,9 @@
 ./scripts/release.sh 2.2.0 --summary "一句总结"
 ```
 
+版本号支持 SemVer 预发布后缀（如 `3.1.7-dev1`）。此类版本会自动以 GitHub prerelease
+创建，不会被应用内更新当作最新正式版。
+
 ## 固定流程
 
 ### 0. 前置

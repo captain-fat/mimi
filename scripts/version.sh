@@ -16,8 +16,9 @@ read_version() {
     [ -f "$file" ] || { echo "error: $file is missing" >&2; exit 1; }
     local value
     value="$(tr -d '[:space:]' < "$file")"
-    [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-        echo "error: VERSION must look like 1.2.3, got '$value'" >&2
+    local semver_re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+    [[ "$value" =~ $semver_re ]] || {
+        echo "error: VERSION must look like 1.2.3 or 1.2.3-dev1, got '$value'" >&2
         exit 1
     }
     printf '%s' "$value"
