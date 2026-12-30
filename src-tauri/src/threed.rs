@@ -678,11 +678,26 @@ mod tests {
         body: &'static [u8],
         keep_open: bool,
     ) -> (String, tokio::task::JoinHandle<()>) {
-        use tokio::io::AsyncWriteExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let handle = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
+            // Drain the request headers before replying. Closing a socket while
+            // unread request bytes sit in the receive buffer sends a TCP RST and
+            // can race with hyper reading the response body.
+            let mut request = Vec::with_capacity(1024);
+            let mut buffer = [0_u8; 1024];
+            loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    return;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
             if keep_open {
                 socket
                     .write_all(
@@ -711,6 +726,7 @@ mod tests {
                     .unwrap();
                 socket.write_all(body).await.unwrap();
                 socket.flush().await.unwrap();
+                let _ = socket.shutdown().await;
             }
         });
         (format!("http://{address}/"), handle)
