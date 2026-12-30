@@ -65,6 +65,8 @@ export function LogsPage() {
   const [frozenSeq, setFrozenSeq] = useState<number | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
+  // 切入日志页时已有的行不播放入场动画，只有此刻之后新到的行才入场。
+  const [liveAfterSeq] = useState(() => logs[logs.length - 1]?.seq ?? 0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // 暂停或滚离顶部读历史时，把列表冻结在当时最新一行：WKWebView 没有 scroll
@@ -279,7 +281,12 @@ export function LogsPage() {
             >
               {rowsReady
                 ? filtered.map((line) => (
-                    <LogRow key={line.seq} line={line} query={query} />
+                    <LogRow
+                      key={line.seq}
+                      line={line}
+                      query={query}
+                      enter={line.seq > liveAfterSeq}
+                    />
                   ))
                 : null}
             </motion.div>
@@ -335,29 +342,7 @@ export function LogsPage() {
   );
 }
 
-// 行宽随窗口变化时重测溢出；上千行共用一个 ResizeObserver，避免逐行订阅。
-type WidthMeasure = (target: HTMLElement) => void;
-
-let widthObserver: ResizeObserver | null = null;
-const widthMeasures = new Map<Element, WidthMeasure>();
-
-function observeWidth(target: Element, measure: WidthMeasure) {
-  if (!widthObserver) {
-    widthObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        widthMeasures.get(entry.target)?.(entry.target as HTMLElement);
-      }
-    });
-  }
-  widthMeasures.set(target, measure);
-  widthObserver.observe(target);
-  return () => {
-    widthMeasures.delete(target);
-    widthObserver?.unobserve(target);
-  };
-}
-
-function LogRowView({ line, query }: { line: LogLine; query: string }) {
+function LogRowView({ line, query, enter }: { line: LogLine; query: string; enter: boolean }) {
   const { t } = useTranslation();
   const { resolvedMode } = useTheme();
   const brand = sourceBrands[line.source];
@@ -378,16 +363,17 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
   // 自带换行的记录天然超出一行；长单行按截断后的实际列宽测量。
   const overflowing = line.text.includes("\n") || wrapped;
 
-  useEffect(() => {
+  // 长单行只在悬停或点击时测量是否溢出。挂载时为每行读 scrollWidth，会让
+  // content-visibility 跳过的上千行逐行强制排版，切到日志页一次卡半秒。
+  const measureOverflow = () => {
     const element = textRef.current;
-    if (!element || expanded) return;
-    const measure = (target: HTMLElement) => {
-      const next = target.scrollWidth > target.clientWidth + 1;
-      setWrapped((prev) => (prev === next ? prev : next));
-    };
-    measure(element);
-    return observeWidth(element, measure);
-  }, [line.text, expanded]);
+    if (!element) return false;
+    if (line.text.includes("\n")) return true;
+    if (expanded) return wrapped;
+    const next = element.scrollWidth > element.clientWidth + 1;
+    setWrapped((prev) => (prev === next ? prev : next));
+    return next;
+  };
 
   const toggle = () => {
     // 拖选日志文本时不触发折叠/展开，复制不受干扰。普通点击自身产生的
@@ -402,29 +388,26 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
       return;
     }
     const element = textRef.current;
-    if (element) {
-      setOriginHeight(element.getBoundingClientRect().height);
-      // 折叠高度恒为一行：直接取行高，动画中途连点也不会捕获到错误目标。
-      if (!expanded) setCollapsedHeight(parseFloat(getComputedStyle(element).lineHeight));
-    }
+    if (!element || !measureOverflow()) return;
+    setOriginHeight(element.getBoundingClientRect().height);
+    // 折叠高度恒为一行：直接取行高，动画中途连点也不会捕获到错误目标。
+    if (!expanded) setCollapsedHeight(parseFloat(getComputedStyle(element).lineHeight));
     setExpanded((value) => !value);
   };
 
-  return (
-    <motion.div
-      ref={rowRef}
-      // 入场只用位移不动 opacity：WKWebView 窗口不可见时会把透明度动画停在
-      // 首帧（同 Chat 消息入场的教训），流式新行冻结在 opacity 0 会整行空白。
-      initial={{ y: 4 }}
-      animate={{ y: 0 }}
-      transition={springs.snappy}
-      className={cx(
-        // 滚动区外的行跳过布局与绘制：日志逐批更新时不为看不见的内容付排版成本。
-        "[content-visibility:auto] [contain-intrinsic-size:auto_20px] group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70",
-        overflowing && "cursor-pointer",
-      )}
-      onClick={overflowing ? toggle : undefined}
-    >
+  const rowClassName = cx(
+    // 滚动区外的行跳过布局与绘制：日志逐批更新时不为看不见的内容付排版成本。
+    "[content-visibility:auto] [contain-intrinsic-size:auto_20px] group flex items-start gap-2.5 rounded-[5px] px-2 py-px hover:bg-well/70",
+    overflowing && "cursor-pointer",
+  );
+  const textClassName = cx(
+    "min-w-0 flex-1 select-text",
+    expanded ? "whitespace-pre-wrap break-all" : "truncate",
+    line.level === "error" ? "text-bad" : "text-ink2",
+  );
+  const text = highlight(line.text, query);
+  const content = (
+    <>
       <span className="w-[62px] shrink-0 select-text pt-px text-right text-[11px] text-ink3">{clock(line.at)}</span>
       <span className="w-[64px] shrink-0 truncate pt-px font-medium" style={{ color }} title={line.source}>
         {line.source}
@@ -437,21 +420,24 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
       >
         {line.level}
       </span>
-      <motion.span
-        key={expanded ? "open" : "closed"}
-        ref={textRef}
-        initial={originHeight !== null ? { height: originHeight } : false}
-        animate={{ height: expanded ? "auto" : collapsedHeight ?? "auto" }}
-        transition={{ duration: durations.normal, ease: easings.smooth }}
-        style={{ overflow: "hidden" }}
-        className={cx(
-          "min-w-0 flex-1 select-text",
-          expanded ? "whitespace-pre-wrap break-all" : "truncate",
-          line.level === "error" ? "text-bad" : "text-ink2",
-        )}
-      >
-        {highlight(line.text, query)}
-      </motion.span>
+      {/* 首次展开后才换成 motion.span：上千行挂载时不为每行建 motion 组件。 */}
+      {expanded || collapsedHeight !== null ? (
+        <motion.span
+          key={expanded ? "open" : "closed"}
+          ref={textRef}
+          initial={originHeight !== null ? { height: originHeight } : false}
+          animate={{ height: expanded ? "auto" : collapsedHeight ?? "auto" }}
+          transition={{ duration: durations.normal, ease: easings.smooth }}
+          style={{ overflow: "hidden" }}
+          className={textClassName}
+        >
+          {text}
+        </motion.span>
+      ) : (
+        <span ref={textRef} style={{ overflow: "hidden" }} className={textClassName}>
+          {text}
+        </span>
+      )}
       {overflowing ? (
         <span
           title={expanded ? t("logs.collapse") : t("logs.expand")}
@@ -467,7 +453,34 @@ function LogRowView({ line, query }: { line: LogLine; query: string }) {
           />
         </span>
       ) : null}
+    </>
+  );
+
+  // 只有切入日志页之后新到的行才做位移入场：首屏上千行逐个挂 motion 节点本身
+  // 就有帧开销，直接渲染普通 div。
+  return enter ? (
+    <motion.div
+      ref={rowRef}
+      // 入场只用位移不动 opacity：WKWebView 窗口不可见时会把透明度动画停在
+      // 首帧（同 Chat 消息入场的教训），流式新行冻结在 opacity 0 会整行空白。
+      initial={{ y: 4 }}
+      animate={{ y: 0 }}
+      transition={springs.snappy}
+      className={rowClassName}
+      onClick={toggle}
+      onMouseEnter={measureOverflow}
+    >
+      {content}
     </motion.div>
+  ) : (
+    <div
+      ref={rowRef}
+      className={rowClassName}
+      onClick={toggle}
+      onMouseEnter={measureOverflow}
+    >
+      {content}
+    </div>
   );
 }
 
