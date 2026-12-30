@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 修复
+
+- **测试版渠道检查更新不再撞 GitHub API 限额。** 测试版原来分页读取 `api.github.com` 的 release 列表，未登录限额按出口 IP 计 60 次/小时，共享出口下容易被用光，检查更新报 403 rate limit exceeded；正式版走 `github.com` 的 latest-download 路径，不受影响。现在测试版优先读 `github.com/<repo>/releases.atom`——与正式版同一 Web 层，不占 API 配额，含已发布的预发布、不含草稿——按 semver 选出最新 release 后仍使用对应 tag 的 `update.json`；feed 不可用时回退 API 列表，403/429 返回明确的限额提示而非原始错误。
+
 ## [3.1.7] - 2026-12-30
 
 3.1.7 正式版：新增测试版/正式版更新渠道、画廊删除与批量管理、引擎停止按钮与活跃会话最大化卡片视图；Splash 默认并发提高到 16 并可在引擎页调整；补齐全局状态过渡动画；并包含 3.1.7-dev1 预发布版适配 Splash 1.9.2+ 累计预填充指标、恢复预填充速率显示的修复。
