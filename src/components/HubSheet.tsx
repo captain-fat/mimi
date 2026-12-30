@@ -435,13 +435,15 @@ export function HubSheet({
         </div>
       }
     >
-      <AnimatePresence mode="wait" initial={false}>
+      {/* 详情来自异步仓库请求、结果列表来自异步搜索（都可能在窗口隐藏时到达）：
+          视图切换只走位移入场、旧视图即时移除。WKWebView 会把隐藏窗口里起播的
+          opacity 动画冻结在首帧，整块内容会停在淡出/淡入的半透明态。 */}
+      <AnimatePresence initial={false}>
       {selectedRepo ? (
         <motion.div
           key="repo-detail"
-          initial={{ opacity: 0, x: 16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -16 }}
+          initial={{ x: 16 }}
+          animate={{ x: 0 }}
           transition={springs.gentle}
           className="space-y-4"
         >
@@ -787,9 +789,8 @@ export function HubSheet({
       ) : (
         <motion.div
           key="result-list"
-          initial={{ opacity: 0, x: 16 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -16 }}
+          initial={{ x: 16 }}
+          animate={{ x: 0 }}
           transition={springs.gentle}
           className="space-y-3"
         >
@@ -860,15 +861,16 @@ export function HubSheet({
             </span>
           </div>
 
-          {/* 高度固定：搜索在途、空结果与有结果共用同一尺寸，弹窗不再每次搜索跳高度。 */}
+          {/* 高度固定：搜索在途、空结果与有结果共用同一尺寸，弹窗不再每次搜索跳高度。
+              四态由异步搜索结果驱动（可能在窗口隐藏时到达）：keyed 纯位移入场、旧态
+              即时移除，不动 opacity——否则结果列表会冻结在半透明（同 Models 行入场教训）。 */}
           <div className="h-[52vh] overflow-y-auto overflow-x-hidden rounded-[13px] border border-line bg-surface">
-            <AnimatePresence mode="wait" initial={false}>
+            <AnimatePresence initial={false}>
             {loading ? (
               <motion.div
                 key="loading"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.16 }}
                 className="flex h-full items-center justify-center text-[12px] text-ink3"
               >
@@ -878,9 +880,8 @@ export function HubSheet({
             ) : result?.error ? (
               <motion.div
                 key="error"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.16 }}
                 className="flex h-full flex-col items-center justify-center gap-2.5 px-6 text-center"
               >
@@ -895,9 +896,8 @@ export function HubSheet({
             ) : !result || result.items.length === 0 ? (
               <motion.div
                 key="empty"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.16 }}
                 className="flex h-full flex-col items-center justify-center text-center"
               >
@@ -907,9 +907,8 @@ export function HubSheet({
             ) : (
               <motion.div
                 key="results"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.16 }}
               >
               {result.items.map((item) => (
@@ -1014,13 +1013,13 @@ export function HubSheet({
             </Button>
           </div>
 
+          {/* 仓库详情请求异步完成：加载提示纯位移入场、完成即移除，不碰 opacity。 */}
           <AnimatePresence initial={false}>
             {repoLoading ? (
               <motion.div
                 key="repo-loading"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+                initial={{ y: 4 }}
+                animate={{ y: 0 }}
                 transition={{ duration: 0.16 }}
                 className="flex items-center justify-center gap-2 py-1 text-[10px] text-ink3"
               >
