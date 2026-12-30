@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
 
@@ -16,6 +16,7 @@ import {
   CopyButton,
   copyText,
   cx,
+  easings,
   Field,
   Icon,
   type IconName,
@@ -24,7 +25,6 @@ import {
   Modal,
   Pill,
   PulseDot,
-  Reveal,
   Row,
   Segmented,
   Select,
@@ -35,6 +35,7 @@ import {
   Switch,
   Textarea,
   toast,
+  useReducedMotionPreference,
 } from "midou-ui";
 import { api, errorMessage } from "../lib/api";
 import { toAccentTheme } from "../lib/accent";
@@ -108,6 +109,31 @@ const navGroups: Array<{
     ],
   },
 ];
+
+/* 设置分区切换的淡入：不能直接用库 Reveal——它的 animate 会在元素上保留
+   `filter: blur(0px)`，filter 会为 fixed 后代建立新的包含块，嵌入分区里的
+   模态框（模型广场、下载/设置/草稿弹窗等）会被困在内容列里，遮罩只盖住
+   那一块。这里只动 opacity；opacity 不建立 fixed 包含块，弹窗仍以视口定位。 */
+function SectionFade({
+  className,
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
+  const reduced = useReducedMotionPreference();
+  if (reduced) return <div className={className}>{children}</div>;
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.22, ease: easings.out }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
 
 export function SettingsPage() {
   const { t } = useTranslation();
@@ -278,15 +304,15 @@ export function SettingsPage() {
 
         {embedded ? (
           <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-            <Reveal key={section} direction="none" blur={false} className="h-full min-w-0">
+            <SectionFade key={section} className="h-full min-w-0">
               {section === "engines" ? <EnginesPage /> : null}
               {section === "models" ? <ModelsPage /> : null}
               {section === "gallery" ? <GalleryPage /> : null}
               {section === "logs" ? <LogsPage /> : null}
-            </Reveal>
+            </SectionFade>
           </div>
         ) : (
-        <Reveal key={section} direction="none" blur={false} className="min-w-0 flex-1">
+        <SectionFade key={section} className="min-w-0 flex-1">
           {section === "general" ? (
             <div className="space-y-3.5">
               <SettingsGroup>
@@ -899,7 +925,7 @@ export function SettingsPage() {
               <PoweredByCard />
             </div>
           ) : null}
-        </Reveal>
+        </SectionFade>
         )}
       </div>
 
