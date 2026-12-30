@@ -4,9 +4,13 @@
 
 ## [Unreleased]
 
+## [3.1.8] - 2026-12-30
+
+3.1.8 正式版：接入 NUOMI 3D 生成引擎，在对话里直接「图生 3D」并支持模型广场按规格下载；同时修复设置页切换日志卡顿、弹窗遮罩偏移、模型广场搜索结果半透明、测试版更新检查触发 API 限额，以及概览空态与状态卡样式。
+
 ### 新增
 
-- **接入 NUOMI 3D 生成引擎，对话里直接「图生 3D」。** 新增引擎 `nuomi`（默认端口 8500，能力 `3d`，辅助槽位 `nuomi#3d`）：NUOMI 是独立引擎仓库 `imi4u36d/nuomi`，提供 `bin/nuomi serve` 与基于 `apple/ml-flito` 的运行时（只监听 `127.0.0.1`，启动不自动下载权重）；MIMI 侧用 `scripts/engines/build-nuomi-pack.sh` 从 GitHub tag 构建包含 `ml-flito` 与 pixi `infer` 环境的自包含 pack，经统一的 `pack-index.json` / `packs` release 流程安装。任何已安装对话模型都会获得 `generate_3d` 工具：默认把用户本轮附带的图片（或 `generate_images` 生成图片的路径传给 `image`）经 `/preprocess` → `/generate-stream` → `/decode-sdf-mesh-stream` 转成 SDF 网格 `.glb`，保存到支持目录 `models3d/` 并作为 3D 文件卡片附在回复里（可在对话内直接 360° 拖拽旋转 / 滚轮缩放预览，也可用默认应用打开 / 在 Finder 中显示；预览按视口懒加载 three.js，离开视口释放 WebGL 上下文）。默认优先使用质量更好的 4-step 模型（`flito_4step_dmdinit`，没有时回退 1-step），预处理开启边缘去污染（`decontaminate`）；3D 引擎连接中断时自动重启并重试一次。引擎页新增 NUOMI 条目与「3D 服务」状态、品牌色与日志源，`app_control` 的 `engine_status` 同时报告 3D 助手。NUOMI 是纯辅助引擎：不会被设为默认/当前对话引擎、不会随应用启动自动拉起，也不会在启动时停掉正在运行的对话引擎；模型只在 `generate_3d` 调用时按需启动。运行时按其他引擎的方式集成：`build-nuomi-pack.sh` 从 `imi4u36d/nuomi` 的 GitHub tag 构建自包含 pack（含 `apple/ml-flito` + pixi `infer` 环境与内置 pixi 启动器），纳入 `pack-refresh` 计划/CI 发布与 `pack-index.json` 安装流程；manifest 统一使用 `{models}` / `{model}`，3D 模型包放在 MIMI 的 `models/nuomi/<id>/` 并由模型页管理。旧配置里被错误写成默认/当前的 `nuomi` 会在启动时自动清理。
+- **接入 NUOMI 3D 生成引擎，对话里直接「图生 3D」。** 新增引擎 `nuomi`（默认端口 8500，能力 `3d`，辅助槽位 `nuomi#3d`）：NUOMI 是独立引擎仓库 `imi4u36d/nuomi`，提供 `bin/nuomi serve` 与基于 `apple/ml-flito` 的运行时（只监听 `127.0.0.1`，启动不自动下载权重）；MIMI 侧用 `scripts/engines/build-nuomi-pack.sh` 从 GitHub tag 构建包含 `ml-flito` 与 pixi `infer` 环境的自包含 pack，经统一的 `pack-index.json` / `packs` release 流程安装。任何已安装对话模型都会获得 `generate_3d` 工具：默认把用户本轮附带的图片（或 `generate_images` 生成图片的路径传给 `image`）经 `/preprocess` → `/generate-stream` → `/decode-sdf-mesh-stream` 转成 SDF 网格 `.glb`，保存到支持目录 `models3d/` 并作为 3D 文件卡片附在回复里（可在对话内直接 360° 拖拽旋转 / 滚轮缩放预览，也可用默认应用打开 / 在 Finder 中显示；预览按视口懒加载 three.js，离开视口释放 WebGL 上下文）。默认优先使用质量更好的 4-step 模型（`flito_4step_dmdinit`，没有时回退 1-step），预处理开启边缘去污染（`decontaminate`）；3D 引擎连接中断时自动重启并重试一次。引擎页新增 NUOMI 条目与「3D 服务」状态、品牌色与日志源，`app_control` 的 `engine_status` 同时报告 3D 助手。NUOMI 是纯辅助引擎：不会被设为默认/当前对话引擎、不会随应用启动自动拉起，也不会在启动时停掉正在运行的对话引擎；模型只在 `generate_3d` 调用时按需启动。运行时按其他引擎的方式集成：`build-nuomi-pack.sh` 从 `imi4u36d/nuomi` 的 GitHub tag 构建自包含 pack（含 `apple/ml-flito` + pixi `infer` 环境与内置 pixi 启动器），纳入 `pack-refresh` 计划/CI 发布与 `pack-index.json` 安装流程；manifest 统一使用 `{models}` / `{model}`，3D 模型包放在 MIMI 的 `models/nuomi/<id>/` 并由模型页管理。旧配置里被错误写成默认/当前的 `nuomi` 会在启动时自动清理。模型广场支持 `apple/FLiTo` 按规格只下载所选生成器 checkpoint 与共享 tokenizer，并在 `models/nuomi/_shared` 复用 DINOv2、VGG16、BRIA RMBG 辅助权重。
 
 ### 修复
 
@@ -15,6 +19,12 @@
 - **设置嵌入分区里的模态框恢复全屏遮罩。** 设置页嵌入分区（模型、引擎、画廊、日志）改用库 `Reveal` 过渡后，动画结束仍在容器上保留 `filter: blur(0px)`；filter 为 fixed 后代建立包含块，导致模型广场等模态框的遮罩被困在右侧内容列、弹窗随之偏移。现分区淡入改由本地只动 `opacity` 的 `SectionFade` 承担，不再产生 filter/transform 包含块，遮罩重新铺满整个窗口。
 
 - **模型广场搜索结果不再冻结成半透明。** 搜索结果、空态/错误态、仓库详情与详情加载提示的切换原用「透明度淡入 + 模式等待退场」，而搜索与仓库详情都是异步网络响应、可能在窗口隐藏时到达；WKWebView 会把隐藏窗口里起播的 opacity 动画冻结在中间帧，结果整块列表停在半透明、旧态也卡住新模式。现改为纯位移入场、旧态即时移除：位移冻结最多偏移几像素，内容始终不透明可读。
+
+- **NUOMI 辅助权重并发与 3D 助手重启问题修复。** 共享辅助权重首次准备加单飞锁、取消感知与文件大小校验，已取消的下载不再被覆盖为完成；非对话引擎统一在 `nuomi#3d` 辅助槽位启动与重启并恢复上次模型，切换 3D 模型时先停掉旧槽位，避免同时驻留两个 FLiTo 进程；`imageIndex` 越界改为明确报错，不再静默回退首张图片。
+
+- **设置页鸣谢卡图标归一化并补上 NUOMI。** 引擎图标统一放入与模型家族图一致的圆角 tile，并按原图留白居中缩放；`POWERED BY` 卡片新增 NUOMI 一行，按上游仓库去重。
+
+- **概览空态与系统状态格去掉灰底与描边，四个指标居中显示。** 活跃会话空态、最近请求空态与系统状态指标格仅靠留白分组；CPU / GPU 占用与温度读数在各自格子内水平居中。
 
 - **测试版渠道检查更新不再撞 GitHub API 限额。** 测试版原来分页读取 `api.github.com` 的 release 列表，未登录限额按出口 IP 计 60 次/小时，共享出口下容易被用光，检查更新报 403 rate limit exceeded；正式版走 `github.com` 的 latest-download 路径，不受影响。现在测试版优先读 `github.com/<repo>/releases.atom`——与正式版同一 Web 层，不占 API 配额，含已发布的预发布、不含草稿——按 semver 选出最新 release 后仍使用对应 tag 的 `update.json`；feed 不可用时回退 API 列表，403/429 返回明确的限额提示而非原始错误。
 
