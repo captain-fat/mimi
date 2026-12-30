@@ -311,6 +311,8 @@ function PageSwitch({
   onChange: (page: PageId) => void;
 }) {
   const { t } = useTranslation();
+  // 设置-对话里可以隐藏对话页：顶栏不再给入口，其余两页位置不变。
+  const hideChat = useApp((state) => state.snapshot?.settings?.hideChatPage ?? false);
   return (
     <Segmented
       value={page}
@@ -319,7 +321,9 @@ function PageSwitch({
       className="shrink-0"
       options={[
         { value: "overview", label: t("common.overview"), icon: "overview" },
-        { value: "chat", label: t("common.chat"), icon: "chat" },
+        ...(hideChat
+          ? []
+          : [{ value: "chat" as const, label: t("common.chat"), icon: "chat" as const }]),
         { value: "settings", label: t("common.settings"), icon: "settings" },
       ]}
     />

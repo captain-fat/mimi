@@ -1076,7 +1076,11 @@ export const useApp = create<AppStore>((set, get) => ({
         loading: false,
         selectedEngine: active,
         selectedModel: chooseModel(engine),
-        page: validPage(page) ? page : "overview",
+        // 隐藏对话页时，上次停在对话页也不再把用户带回无处可去的页面。
+        page:
+          validPage(page) && !(page === "chat" && snapshot.settings.hideChatPage)
+            ? page
+            : "overview",
         activeWorkspaceId: resolveWorkspaceForChat(
           snapshot.chat,
           snapshot.workspaces,

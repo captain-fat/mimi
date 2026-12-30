@@ -55,6 +55,8 @@ export interface Settings {
   settingsVersion: number;
   /// First-run guide state; kept in sync with src-tauri/src/settings.rs.
   onboarding: "pending" | "done" | "dismissed";
+  /// Hides the chat page from the page switcher and the overview's go-chat button.
+  hideChatPage: boolean;
   activeVoiceId: string | null;
   speechStyle: string;
 }

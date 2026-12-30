@@ -826,6 +826,23 @@ export function SettingsPage() {
                 </Field>
               </Card>
 
+              {/* 隐藏对话页：顶栏切换器去掉对话项，概览的「去对话」按钮一并隐藏 */}
+              <Card>
+                <Row
+                  title={t("settings.hideChatPage")}
+                  detail={t("settings.hideChatPageDetail")}
+                >
+                  <Switch
+                    checked={draft.hideChatPage}
+                    onChange={(value) => {
+                      setDraft({ ...draft, hideChatPage: value });
+                      void save({ hideChatPage: value });
+                    }}
+                    label={t("settings.hideChatPage")}
+                  />
+                </Row>
+              </Card>
+
               <Card>
                 <div className="flex justify-end gap-1.5">
                   <Button

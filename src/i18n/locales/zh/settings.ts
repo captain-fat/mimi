@@ -44,6 +44,8 @@ export default {
   // general — toggles
   reduceMotion: "减少动态效果",
   reduceMotionDetail: "关闭淡入、呼吸与轨道动画",
+  hideChatPage: "隐藏对话页面",
+  hideChatPageDetail: "顶栏不再显示对话页，概览的「去对话」按钮一并隐藏；⌘N 仍会新建对话",
   launchAtLogin: "登录时启动",
   launchAtLoginDetail: "加入 macOS 登录项",
   trayIcon: "菜单栏图标",
