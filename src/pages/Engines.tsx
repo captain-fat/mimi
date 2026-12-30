@@ -202,9 +202,11 @@ export function EnginesPage() {
     try {
       await api.restartEngine(
         engine.id,
-        engine.runtime.auxiliary
-          ? engine.lastModel
-          : (engine.runtime.model ?? engine.lastModel),
+        !isChatEngine(engine)
+          ? (engine.runtime.model ?? engine.lastModel)
+          : engine.runtime.auxiliary
+            ? engine.lastModel
+            : (engine.runtime.model ?? engine.lastModel),
       );
       toast.success(t("engines.restartingToast", { name: engine.name }));
       setConfirm(null);

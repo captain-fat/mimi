@@ -652,9 +652,20 @@ async fn engine_action(
     {
         return error(StatusCode::NOT_FOUND, "not_found", "没有这个引擎");
     }
+    let configured_model = || {
+        let config = state.app.config.read();
+        if crate::engine::descriptor::descriptor(&id).supports_chat() {
+            config.config(&id).last_model.clone()
+        } else {
+            config
+                .config(&crate::engine::runtime::model3d_slot(&id))
+                .last_model
+                .clone()
+        }
+    };
     let result = match action.as_str() {
         "start" => {
-            let model = state.app.config.read().config(&id).last_model;
+            let model = configured_model();
             state
                 .app
                 .runtime
@@ -664,7 +675,7 @@ async fn engine_action(
         }
         "stop" => state.app.runtime.stop(&state.app, &id).await,
         "restart" => {
-            let model = state.app.config.read().config(&id).last_model;
+            let model = configured_model();
             state
                 .app
                 .runtime

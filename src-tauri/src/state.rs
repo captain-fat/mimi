@@ -233,6 +233,16 @@ impl AppState {
                     &engine.id,
                     descriptor.model_layout,
                 );
+                let last_model = if descriptor.supports_chat() {
+                    config_entry.last_model.clone()
+                } else {
+                    config_entry.last_model.clone().or_else(|| {
+                        config
+                            .config(&crate::engine::runtime::model3d_slot(&engine.id))
+                            .last_model
+                            .clone()
+                    })
+                };
                 EngineView {
                     id: engine.id.clone(),
                     name: engine.display_name.clone(),
@@ -252,7 +262,7 @@ impl AppState {
                     installed_versions: versions,
                     enabled: config_entry.enabled,
                     auto_start: config_entry.auto_start,
-                    last_model: config_entry.last_model.clone(),
+                    last_model,
                     image_model: config
                         .config(&crate::engine::runtime::auxiliary_slot(&engine.id))
                         .last_model,

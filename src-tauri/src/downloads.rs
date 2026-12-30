@@ -1201,24 +1201,14 @@ impl DownloadManager {
         };
         if let Err(error) = result {
             if cancel.is_cancelled() {
-                // `cancel_download` already marked the task cancelled; an
-                // unwinding run must not turn that into "paused".
-                let cancelled = self
-                    .tasks
-                    .lock()
-                    .get(&id)
-                    .map(|runtime| runtime.task.state == "cancelled")
-                    .unwrap_or(false);
-                self.announce_state(
-                    &state,
-                    &id,
-                    epoch,
-                    if cancelled { "cancelled" } else { "paused" },
-                    None,
-                );
+                self.announce_interrupted(&state, &id, epoch);
             } else {
                 self.announce_state(&state, &id, epoch, "failed", Some(error));
             }
+            return;
+        }
+        if cancel.is_cancelled() {
+            self.announce_interrupted(&state, &id, epoch);
             return;
         }
         if let Some(engines) = shared {
@@ -1254,10 +1244,24 @@ impl DownloadManager {
             })
             .unwrap_or((destination, updating));
         if engine == "nuomi" && !draft {
-            if let Err(error) =
-                finalize_nuomi_model(&state, &destination, variant.as_deref().unwrap_or("")).await
+            self.set_phase(&state, &id, epoch, "preparing_nuomi_aux");
+            if let Err(error) = finalize_nuomi_model(
+                &state,
+                &destination,
+                variant.as_deref().unwrap_or(""),
+                &cancel,
+            )
+            .await
             {
-                self.announce_state(&state, &id, epoch, "failed", Some(error));
+                if cancel.is_cancelled() {
+                    self.announce_interrupted(&state, &id, epoch);
+                } else {
+                    self.announce_state(&state, &id, epoch, "failed", Some(error));
+                }
+                return;
+            }
+            if cancel.is_cancelled() {
+                self.announce_interrupted(&state, &id, epoch);
                 return;
             }
         }
@@ -2108,6 +2112,27 @@ impl DownloadManager {
         now_seconds() - *self.last_persist.lock() >= PERSIST_INTERVAL_SECONDS
     }
 
+    /// Report a stop caused by pause/cancel without overriding the state the
+    /// user's action already wrote. A resumed run has a newer epoch, so its
+    /// state is left alone.
+    fn announce_interrupted(&self, state: &Arc<crate::state::AppState>, id: &str, epoch: u64) {
+        // `cancel_download` already marked the task cancelled; an unwinding
+        // run must not turn that into "paused".
+        let cancelled = self
+            .tasks
+            .lock()
+            .get(id)
+            .map(|runtime| runtime.task.state == "cancelled")
+            .unwrap_or(false);
+        self.announce_state(
+            state,
+            id,
+            epoch,
+            if cancelled { "cancelled" } else { "paused" },
+            None,
+        );
+    }
+
     /// Returns whether the transition applied. A cancelled run that is still
     /// unwinding has an older epoch and must not touch the current run.
     fn set_state(&self, id: &str, epoch: u64, state: &str, error: Option<String>) -> bool {
@@ -2692,18 +2717,40 @@ const NUOMI_DINOV2_WEIGHTS_URL: &str =
 const NUOMI_VGG16_WEIGHTS_URL: &str = "https://download.pytorch.org/models/vgg16-397923af.pth";
 const NUOMI_REMBG_WEIGHTS_URL: &str =
     "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx";
+const NUOMI_DINO_BYTES: u64 = 1_217_607_321;
+const NUOMI_VGG16_BYTES: u64 = 553_433_881;
+const NUOMI_REMBG_BYTES: u64 = 1_024_331_469;
+
+/// Serializes first-time preparation of `models/nuomi/_shared`: two different
+/// FLiTo specs can finish downloading at the same time, and both would otherwise
+/// race on the same archive / `.part` / extraction directory.
+static NUOMI_SHARED_AUX_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+fn file_has_size(path: &Path, expected: u64) -> bool {
+    path.metadata()
+        .map(|meta| meta.is_file() && meta.len() == expected)
+        .unwrap_or(false)
+}
+
+fn dinov2_repo_complete(root: &Path) -> bool {
+    root.join("hubconf.py").is_file() && root.join("dinov2/__init__.py").is_file()
+}
 
 /// Whether `root` contains the auxiliary weights a NUOMI model needs, laid out
 /// either as a model bundle (`root/torch`, `root/rembg`) or as `models/nuomi/_shared`.
 fn nuomi_aux_complete(root: &Path) -> bool {
-    [
-        root.join("torch/hub/facebookresearch_dinov2_main/hubconf.py"),
-        root.join("torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
-        root.join("torch/hub/checkpoints/vgg16-397923af.pth"),
-        root.join("rembg/bria-rmbg.onnx"),
-    ]
-    .iter()
-    .all(|path| path.is_file())
+    let torch = root.join("torch");
+    dinov2_repo_complete(&torch.join("hub/facebookresearch_dinov2_main"))
+        && file_has_size(
+            &torch.join("hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            NUOMI_DINO_BYTES,
+        )
+        && file_has_size(
+            &torch.join("hub/checkpoints/vgg16-397923af.pth"),
+            NUOMI_VGG16_BYTES,
+        )
+        && file_has_size(&root.join("rembg/bria-rmbg.onnx"), NUOMI_REMBG_BYTES)
 }
 
 /// Copy an auxiliary tree with hard links so sharing weights across model
@@ -2740,14 +2787,26 @@ async fn fetch_nuomi_asset(
     state: &Arc<crate::state::AppState>,
     url: &str,
     destination: &Path,
+    expected_bytes: Option<u64>,
+    cancel: &CancellationToken,
 ) -> Result<(), String> {
-    if destination.is_file()
-        && destination
-            .metadata()
-            .map(|meta| meta.len() > 0)
-            .unwrap_or(false)
+    if expected_bytes
+        .map(|expected| file_has_size(destination, expected))
+        .unwrap_or_else(|| {
+            destination.is_file()
+                && destination
+                    .metadata()
+                    .map(|meta| meta.len() > 0)
+                    .unwrap_or(false)
+        })
     {
         return Ok(());
+    }
+    if destination.exists() {
+        let _ = std::fs::remove_file(destination);
+    }
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
     }
     if let Some(parent) = destination.parent() {
         std::fs::create_dir_all(parent)
@@ -2758,13 +2817,12 @@ async fn fetch_nuomi_asset(
         .and_then(|name| name.to_str())
         .unwrap_or("download");
     let part = destination.with_file_name(format!("{name}.part"));
-    let response = state
-        .http
-        .get(url)
-        .timeout(Duration::from_secs(3600))
-        .send()
-        .await
-        .map_err(|error| format!("下载 NUOMI 辅助权重失败（{url}）：{error}"))?;
+    let response = tokio::select! {
+        _ = cancel.cancelled() => return Err("已取消".into()),
+        result = state.http.get(url).timeout(Duration::from_secs(3600)).send() => {
+            result.map_err(|error| format!("下载 NUOMI 辅助权重失败（{url}）：{error}"))?
+        }
+    };
     if !response.status().is_success() {
         return Err(format!(
             "下载 NUOMI 辅助权重失败（{url}）：HTTP {}",
@@ -2775,7 +2833,18 @@ async fn fetch_nuomi_asset(
         .await
         .map_err(|error| format!("写入 {} 失败：{error}", part.display()))?;
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
+    loop {
+        let next = tokio::select! {
+            _ = cancel.cancelled() => {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err("已取消".into());
+            }
+            next = stream.next() => next,
+        };
+        let Some(chunk) = next else {
+            break;
+        };
         let chunk = chunk.map_err(|error| format!("下载 NUOMI 辅助权重失败（{url}）：{error}"))?;
         file.write_all(&chunk)
             .await
@@ -2785,6 +2854,17 @@ async fn fetch_nuomi_asset(
         .await
         .map_err(|error| format!("写入 {} 失败：{error}", part.display()))?;
     drop(file);
+    if let Some(expected) = expected_bytes {
+        let written = std::fs::metadata(&part)
+            .map(|meta| meta.len())
+            .unwrap_or_default();
+        if written != expected {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!(
+                "下载 NUOMI 辅助权重大小不符（{url}）：{written} != {expected}"
+            ));
+        }
+    }
     std::fs::rename(&part, destination)
         .map_err(|error| format!("保存 {} 失败：{error}", destination.display()))?;
     Ok(())
@@ -2793,16 +2873,20 @@ async fn fetch_nuomi_asset(
 async fn ensure_dinov2_hub_repo(
     state: &Arc<crate::state::AppState>,
     target: &Path,
+    cancel: &CancellationToken,
 ) -> Result<(), String> {
-    if target.join("hubconf.py").is_file() {
+    if dinov2_repo_complete(target) {
         return Ok(());
+    }
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
     }
     let archive = target
         .parent()
         .map(|parent| parent.join(".dinov2-main.tar.gz"))
         .ok_or_else(|| "DINOv2 hub 目录没有父目录".to_string())?;
     let _ = std::fs::remove_file(&archive);
-    fetch_nuomi_asset(state, NUOMI_DINOV2_REPO_URL, &archive).await?;
+    fetch_nuomi_asset(state, NUOMI_DINOV2_REPO_URL, &archive, None, cancel).await?;
     let archive_path = archive.clone();
     let target_dir = target.to_path_buf();
     let unpacked = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
@@ -2840,8 +2924,8 @@ async fn ensure_dinov2_hub_repo(
     .map_err(|error| format!("解压 DINOv2 代码失败：{error}"))?;
     unpacked.map_err(|error| format!("解压 DINOv2 代码失败：{error}"))?;
     let _ = std::fs::remove_file(&archive);
-    if !target.join("hubconf.py").is_file() {
-        return Err("DINOv2 代码解压后缺少 hubconf.py".into());
+    if !dinov2_repo_complete(target) {
+        return Err("DINOv2 代码解压后缺少 hubconf.py / dinov2 包".into());
     }
     Ok(())
 }
@@ -2872,7 +2956,20 @@ fn reuse_nuomi_aux(models_root: &Path, shared: &Path) -> Result<bool, String> {
     Ok(nuomi_aux_complete(shared))
 }
 
-async fn ensure_nuomi_shared_aux(state: &Arc<crate::state::AppState>) -> Result<(), String> {
+async fn ensure_nuomi_shared_aux(
+    state: &Arc<crate::state::AppState>,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let _guard = tokio::select! {
+        _ = cancel.cancelled() => return Err("已取消".into()),
+        guard = NUOMI_SHARED_AUX_LOCK.lock() => guard,
+    };
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
     let models_root = state.paths.models_dir("nuomi");
     let shared = models_root.join("_shared");
     if nuomi_aux_complete(&shared) {
@@ -2896,24 +2993,31 @@ async fn ensure_nuomi_shared_aux(state: &Arc<crate::state::AppState>) -> Result<
         ensure_dinov2_hub_repo(
             state,
             &shared.join("torch/hub/facebookresearch_dinov2_main"),
+            cancel,
         )
         .await?;
         fetch_nuomi_asset(
             state,
             NUOMI_DINOV2_WEIGHTS_URL,
             &shared.join("torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            Some(NUOMI_DINO_BYTES),
+            cancel,
         )
         .await?;
         fetch_nuomi_asset(
             state,
             NUOMI_VGG16_WEIGHTS_URL,
             &shared.join("torch/hub/checkpoints/vgg16-397923af.pth"),
+            Some(NUOMI_VGG16_BYTES),
+            cancel,
         )
         .await?;
         fetch_nuomi_asset(
             state,
             NUOMI_REMBG_WEIGHTS_URL,
             &shared.join("rembg/bria-rmbg.onnx"),
+            Some(NUOMI_REMBG_BYTES),
+            cancel,
         )
         .await?;
     }
@@ -2927,7 +3031,11 @@ async fn finalize_nuomi_model(
     state: &Arc<crate::state::AppState>,
     destination: &Path,
     variant: &str,
+    cancel: &CancellationToken,
 ) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
     let label =
         hub::ml_flito_label(variant).ok_or_else(|| format!("未知 FLiTo 模型规格：{variant}"))?;
     let checkpoint = destination.join(format!("{variant}.ckpt"));
@@ -2935,7 +3043,10 @@ async fn finalize_nuomi_model(
     if !checkpoint.is_file() || !tokenizer.is_file() {
         return Err("NUOMI 模型文件不完整：缺少 checkpoint 或 lito_new_ft_voxel.ckpt".into());
     }
-    ensure_nuomi_shared_aux(state).await?;
+    ensure_nuomi_shared_aux(state, cancel).await?;
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
     let manifest = serde_json::json!({
         "schemaVersion": 1,
         "id": variant,
@@ -4605,21 +4716,80 @@ mod tests {
     fn nuomi_shared_aux_reuses_existing_bundle_weights() {
         let root = std::env::temp_dir().join(format!("mimi-nuomi-aux-{}", uuid::Uuid::new_v4()));
         let bundle = root.join("flito_1step");
+        let sparse = |path: &Path, bytes: u64| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(path).unwrap();
+            file.set_len(bytes).unwrap();
+        };
         for relative in [
             "torch/hub/facebookresearch_dinov2_main/hubconf.py",
-            "torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth",
-            "torch/hub/checkpoints/vgg16-397923af.pth",
-            "rembg/bria-rmbg.onnx",
+            "torch/hub/facebookresearch_dinov2_main/dinov2/__init__.py",
         ] {
             let path = bundle.join(relative);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, b"weights").unwrap();
+            std::fs::write(path, b"code").unwrap();
         }
+        sparse(
+            &bundle.join("torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            NUOMI_DINO_BYTES,
+        );
+        sparse(
+            &bundle.join("torch/hub/checkpoints/vgg16-397923af.pth"),
+            NUOMI_VGG16_BYTES,
+        );
+        sparse(&bundle.join("rembg/bria-rmbg.onnx"), NUOMI_REMBG_BYTES);
         let shared = root.join("_shared");
         assert!(nuomi_aux_complete(&bundle));
         assert!(!nuomi_aux_complete(&shared));
         assert!(reuse_nuomi_aux(&root, &shared).unwrap());
         assert!(nuomi_aux_complete(&shared));
+        // A truncated file from a raced/crashed download must not be accepted.
+        let rembg = shared.join("rembg/bria-rmbg.onnx");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&rembg)
+            .unwrap()
+            .set_len(NUOMI_REMBG_BYTES - 1)
+            .unwrap();
+        assert!(!nuomi_aux_complete(&shared));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_for_finds_nuomi_spec_folders() {
+        let root =
+            std::env::temp_dir().join(format!("mimi-nuomi-install-{}", uuid::Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            support: root.join("support"),
+            logs: root.join("logs"),
+        };
+        let spec = paths.support.join("models/nuomi/flito_4step_dmdinit");
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(spec.join("model.json"), b"{}").unwrap();
+        std::fs::write(spec.join("lito_new_ft_voxel.ckpt"), b"tokenizer").unwrap();
+        ModelManifest {
+            repo: "apple/FLiTo".into(),
+            variant: Some("flito_4step_dmdinit".into()),
+            complete: true,
+            ..Default::default()
+        }
+        .save(&spec)
+        .unwrap();
+        let shared = paths.support.join("models/nuomi/_shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("model.json"), b"{}").unwrap();
+
+        let installs = installs_for(&paths, "apple/FLiTo");
+        let row = installs
+            .iter()
+            .find(|row| row.engine.as_deref() == Some("nuomi"))
+            .expect("NUOMI spec folder is listed");
+        assert_eq!(row.variant.as_deref(), Some("flito_4step_dmdinit"));
+        assert!(row.complete);
+        assert!(!installs
+            .iter()
+            .any(|row| row.destination.ends_with("_shared")));
         let _ = std::fs::remove_dir_all(root);
     }
 

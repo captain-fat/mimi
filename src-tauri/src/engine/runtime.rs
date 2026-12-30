@@ -927,6 +927,20 @@ impl RuntimeManager {
         requested_model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        // Engines without a chat capability (NUOMI) are always helpers: start
+        // them in their `#3d` slot so they never take over the foreground slot
+        // used by chat engines and never leave a second copy behind.
+        if !crate::engine::descriptor::descriptor(id).supports_chat() {
+            // A legacy foreground slot (or an adopted orphan) must not survive
+            // next to the helper we are about to start.
+            if self.view(id).is_some_and(|view| view.is_running()) {
+                self.stop_slot_locked(state, id).await?;
+            }
+            let slot = model3d_slot(id);
+            return self
+                .start_locked(state, id, &slot, requested_model, true)
+                .await;
+        }
         self.start_locked(state, id, id, requested_model, false)
             .await
     }
@@ -1380,9 +1394,23 @@ impl RuntimeManager {
         model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        let helper_only = !crate::engine::descriptor::descriptor(id).supports_chat();
+        let fallback = if helper_only {
+            let slot = model3d_slot(id);
+            let configured = state.config.read().config(&slot).last_model.clone();
+            configured.or_else(|| self.preferred_view(id).model)
+        } else {
+            let current = self.view(id).and_then(|view| view.model);
+            current.or_else(|| state.config.read().config(id).last_model.clone())
+        };
         self.stop_engine_locked(state, id).await?;
-        let model = model.or_else(|| state.config.read().config(id).last_model.clone());
-        self.start_locked(state, id, id, model, false).await
+        let model = model.or(fallback);
+        if helper_only {
+            let slot = model3d_slot(id);
+            self.start_locked(state, id, &slot, model, true).await
+        } else {
+            self.start_locked(state, id, id, model, false).await
+        }
     }
 
     /// Switch the weights a running engine serves. Hot engines unload/load in
@@ -1427,14 +1455,29 @@ impl RuntimeManager {
         model: &str,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
-        for slot in [engine.to_string(), model3d_slot(engine)] {
-            if let Some(view) = self.view(&slot) {
-                if view.is_running()
-                    && view.state == "ready"
-                    && view.model.as_deref() == Some(model)
-                {
-                    return Ok(view);
+        let slots = [engine.to_string(), model3d_slot(engine)];
+        let reusable = slots.iter().find_map(|slot| {
+            self.view(slot).and_then(|view| {
+                (view.is_running() && view.state == "ready" && view.model.as_deref() == Some(model))
+                    .then_some((slot.clone(), view))
+            })
+        });
+        if let Some((keep, view)) = reusable {
+            // Even when one slot matches, stop any stale duplicate left behind
+            // before the helper started sharing the `#3d` slot.
+            for slot in &slots {
+                if slot != &keep && self.view(slot).is_some_and(|other| other.is_running()) {
+                    self.stop_slot_locked(state, slot).await?;
                 }
+            }
+            return Ok(view);
+        }
+        // A foreground instance started with another model would otherwise stay
+        // alive while the helper starts the requested one: two FLiTo processes
+        // each holding a full copy of the weights. Stop every stale slot first.
+        for slot in &slots {
+            if self.view(slot).is_some_and(|view| view.is_running()) {
+                self.stop_slot_locked(state, slot).await?;
             }
         }
         let slot = model3d_slot(engine);

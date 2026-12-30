@@ -140,23 +140,39 @@ fn pick_input(state: &AppState, args: &Value, references: &[String]) -> Result<P
         }
         return Ok(candidate.to_path_buf());
     }
-    let index = args.get("imageIndex").and_then(Value::as_u64).unwrap_or(0) as usize;
-    if let Some(path) = references.get(index) {
-        let candidate = PathBuf::from(path);
-        if candidate.is_file() {
-            return Ok(candidate);
+    let selected = match image_index_argument(args)? {
+        Some(index) => {
+            let Some(path) = references.get(index) else {
+                return Err(format!(
+                    "imageIndex {index} 超出本轮附件范围（共 {} 张图片）",
+                    references.len()
+                ));
+            };
+            path.clone()
         }
+        None => references.first().cloned().ok_or_else(|| {
+            "generate_3d 需要一张输入图片：请用户先在消息里附带图片，或先用 generate_images 画一张"
+                .to_string()
+        })?,
+    };
+    let candidate = PathBuf::from(selected);
+    if !candidate.is_file() {
+        return Err(format!("输入图片不存在：{}", candidate.display()));
     }
-    if let Some(path) = references.first() {
-        let candidate = PathBuf::from(path);
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
+    Ok(candidate)
+}
+
+/// `imageIndex` must be an explicit, in-range 0-based index. It never falls
+/// back to the first attachment: the model asked for a particular image, and
+/// generating a different one silently is worse than failing.
+fn image_index_argument(args: &Value) -> Result<Option<usize>, String> {
+    match args.get("imageIndex") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .map(|index| Some(index as usize))
+            .ok_or_else(|| "imageIndex 必须是非负整数".into()),
     }
-    Err(
-        "generate_3d 需要一张输入图片：请用户先在消息里附带图片，或先用 generate_images 画一张"
-            .into(),
-    )
 }
 
 fn progress_phase(event: &Value) -> Option<String> {
@@ -642,6 +658,114 @@ mod tests {
             default_model3d_model(&both).map(|row| row.id),
             Some("flito_4step_dmdinit".to_string())
         );
+    }
+
+    #[test]
+    fn image_index_is_validated_instead_of_falling_back() {
+        let none = serde_json::json!({});
+        assert_eq!(image_index_argument(&none).unwrap(), None);
+        let null = serde_json::json!({"imageIndex": null});
+        assert_eq!(image_index_argument(&null).unwrap(), None);
+        let second = serde_json::json!({"imageIndex": 1});
+        assert_eq!(image_index_argument(&second).unwrap(), Some(1));
+        let negative = serde_json::json!({"imageIndex": -1});
+        assert!(image_index_argument(&negative).is_err());
+        let fractional = serde_json::json!({"imageIndex": 0.5});
+        assert!(image_index_argument(&fractional).is_err());
+    }
+
+    async fn sse_stub(
+        body: &'static [u8],
+        keep_open: bool,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::AsyncWriteExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            if keep_open {
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+                socket
+                    .write_all(format!("{:x}\r\n", body.len()).as_bytes())
+                    .await
+                    .unwrap();
+                socket.write_all(body).await.unwrap();
+                socket.write_all(b"\r\n").await.unwrap();
+                socket.flush().await.unwrap();
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            } else {
+                socket
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                socket.write_all(body).await.unwrap();
+                socket.flush().await.unwrap();
+            }
+        });
+        (format!("http://{address}/"), handle)
+    }
+
+    #[tokio::test]
+    async fn sse_reader_returns_complete_and_reports_error_events() {
+        let (url, server) = sse_stub(
+            b"data: {\"type\":\"progress\",\"step\":\"glb\",\"progress\":50}\n\ndata: {\"type\":\"complete\",\"result_id\":\"r1\"}\n\n",
+            false,
+        )
+        .await;
+        let response = reqwest::get(&url).await.unwrap();
+        let mut progress = Vec::new();
+        let value = read_sse_until_complete(response, &CancellationToken::new(), |event| {
+            progress.push(event.clone())
+        })
+        .await
+        .unwrap();
+        assert_eq!(value["result_id"], "r1");
+        assert_eq!(progress.len(), 1);
+        server.await.unwrap();
+
+        let (url, server) = sse_stub(
+            b"data: {\"type\":\"error\",\"message\":\"boom\"}\n\n",
+            false,
+        )
+        .await;
+        let response = reqwest::get(&url).await.unwrap();
+        let error = read_sse_until_complete(response, &CancellationToken::new(), |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(error, "boom");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sse_reader_cancels_while_waiting_for_events() {
+        let (url, server) = sse_stub(
+            b"data: {\"type\":\"progress\",\"step\":\"glb\",\"progress\":10}\n\n",
+            true,
+        )
+        .await;
+        let response = reqwest::get(&url).await.unwrap();
+        let cancel = CancellationToken::new();
+        let trigger = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            trigger.cancel();
+        });
+        let error = read_sse_until_complete(response, &cancel, |_| {})
+            .await
+            .unwrap_err();
+        assert_eq!(error, "已取消");
+        server.abort();
     }
 
     #[test]

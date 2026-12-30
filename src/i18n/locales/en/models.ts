@@ -142,6 +142,7 @@ export default {
   incrementalUpdate: "Incremental update",
   verifying: "Verifying",
   verifyingHint: "Checking the local copy; no network transfer",
+  preparingNuomiAux: "Preparing 3D assets",
   updating: "Updating",
   paused: "Paused",
   upToDate: "Up to date",

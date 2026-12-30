@@ -1712,7 +1712,9 @@ function DownloadTaskCard({
     task.state === "downloading"
       ? task.phase === "verifying"
         ? t("models.verifying")
-        : task.updating
+        : task.phase === "preparing_nuomi_aux"
+          ? t("models.preparingNuomiAux")
+          : task.updating
           ? t("models.updating")
           : null
       : task.state === "paused"
