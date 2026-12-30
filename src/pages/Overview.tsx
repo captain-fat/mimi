@@ -2259,11 +2259,11 @@ function StatusTile({
         className,
       )}
     >
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div className="flex min-w-0 items-center justify-center gap-1.5">
         <Icon name={icon} size={12} className="shrink-0 text-ink3/80" />
         <span className="truncate text-[11px] font-medium text-ink3">{label}</span>
       </div>
-      <div className="flex items-baseline gap-1">
+      <div className="flex items-baseline justify-center gap-1">
         <span
           className={cx(
             "num text-[20px] leading-none font-semibold tracking-[-0.03em] transition-colors",
