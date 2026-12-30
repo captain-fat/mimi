@@ -1196,7 +1196,7 @@ export function OverviewPage() {
               {activeRows.length === 0 ? (
                 <motion.div
                   key="empty"
-                  className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 px-4 py-5 text-center dark:bg-white/[0.025]"
+                  className="mt-2.5 flex min-h-[64px] flex-1 flex-col items-center justify-center gap-1.5 px-4 py-5 text-center"
                   initial={{ y: 6 }}
                   animate={{ y: 0 }}
                   transition={springs.gentle}
@@ -1305,7 +1305,7 @@ export function OverviewPage() {
                 {filteredDone.length === 0 ? (
                   <motion.div
                     key="empty"
-                    className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1.5 rounded-[11px] border border-line/60 bg-well/45 py-6 text-center text-[12px] text-ink3 dark:bg-white/[0.025]"
+                    className="mt-2.5 flex flex-1 flex-col items-center justify-center gap-1.5 py-6 text-center text-[12px] text-ink3"
                     initial={{ y: 6 }}
                     animate={{ y: 0 }}
                     transition={{ duration: 0.16 }}
@@ -2255,7 +2255,7 @@ function StatusTile({
   return (
     <div
       className={cx(
-        "flex min-w-0 flex-col justify-center gap-2 rounded-[11px] border border-line/60 bg-well/45 px-3 py-2.5 dark:bg-white/[0.025]",
+        "flex min-w-0 flex-col justify-center gap-2 px-3 py-2.5",
         className,
       )}
     >
