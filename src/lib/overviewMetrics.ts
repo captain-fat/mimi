@@ -15,6 +15,8 @@ export interface DayActivityPoint {
   requests: number;
   promptTokens: number;
   completionTokens: number;
+  /// 前缀缓存命中的输入 token（包含在 promptTokens 里）。
+  cachedTokens: number;
   totalTokens: number;
   isToday: boolean;
 }
@@ -94,6 +96,7 @@ export function buildSevenDayActivity(
     const requests = entry?.requests ?? 0;
     const promptTokens = entry?.promptTokens ?? 0;
     const completionTokens = entry?.completionTokens ?? 0;
+    const cachedTokens = Math.min(entry?.cachedTokens ?? 0, promptTokens);
     const month = date.getMonth() + 1;
     const day = date.getDate();
     result.push({
@@ -106,6 +109,7 @@ export function buildSevenDayActivity(
       requests,
       promptTokens,
       completionTokens,
+      cachedTokens,
       totalTokens: promptTokens + completionTokens,
       isToday: offset === 0,
     });

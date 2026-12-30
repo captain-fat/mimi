@@ -469,6 +469,103 @@ export function SettingsPage() {
                   />
                 </Row>
                 <Row
+                  title={t("settings.inputPrice")}
+                  detail={t("settings.inputPriceDetail")}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step={0.1}
+                      value={draft.inputPrice > 0 ? draft.inputPrice : ""}
+                      placeholder="0"
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          inputPrice: Number(event.target.value) || 0,
+                        })
+                      }
+                      onBlur={() => void save({ inputPrice: draft.inputPrice })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void save({ inputPrice: draft.inputPrice });
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      className="h-8 w-[90px] text-right font-mono text-[11px]"
+                    />
+                    <span className="text-[11px] text-ink3">¥ / {t("settings.perMillionTokens")}</span>
+                  </div>
+                </Row>
+                <Row
+                  title={t("settings.outputPrice")}
+                  detail={t("settings.outputPriceDetail")}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      step={0.1}
+                      value={draft.outputPrice > 0 ? draft.outputPrice : ""}
+                      placeholder="0"
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          outputPrice: Number(event.target.value) || 0,
+                        })
+                      }
+                      onBlur={() => void save({ outputPrice: draft.outputPrice })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void save({ outputPrice: draft.outputPrice });
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      className="h-8 w-[90px] text-right font-mono text-[11px]"
+                    />
+                    <span className="text-[11px] text-ink3">¥ / {t("settings.perMillionTokens")}</span>
+                  </div>
+                </Row>
+                <Row
+                  title={t("settings.cacheDiscount")}
+                  detail={t("settings.cacheDiscountDetail")}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      inputMode="decimal"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={draft.cacheDiscount > 0 ? draft.cacheDiscount : ""}
+                      placeholder="0"
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          cacheDiscount: Math.min(
+                            1,
+                            Number(event.target.value) || 0,
+                          ),
+                        })
+                      }
+                      onBlur={() => void save({ cacheDiscount: draft.cacheDiscount })}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void save({ cacheDiscount: draft.cacheDiscount });
+                          event.currentTarget.blur();
+                        }
+                      }}
+                      className="h-8 w-[90px] text-right font-mono text-[11px]"
+                    />
+                    <span className="text-[11px] text-ink3">× {t("settings.inputPrice")}（0–1）</span>
+                  </div>
+                </Row>
+                <Row
                   title={t("settings.launchAtLogin")}
                   detail={t("settings.launchAtLoginDetail")}
                 >

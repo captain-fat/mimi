@@ -110,6 +110,10 @@ pub struct UsageDay {
     pub requests: u64,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
+    /// 前缀缓存命中的输入 token（已包含在 prompt_tokens 里）；
+    /// 老数据没有这个字段，serde default 补 0。
+    #[serde(default)]
+    pub cached_tokens: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -413,6 +417,9 @@ impl Meter {
             day.completion_tokens = day
                 .completion_tokens
                 .saturating_add(record.completion_tokens);
+            day.cached_tokens = day
+                .cached_tokens
+                .saturating_add(record.cached_tokens.min(record.prompt_tokens));
         }
         let usage = inner.usage.clone();
         drop(inner);

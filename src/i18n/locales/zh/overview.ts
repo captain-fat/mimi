@@ -25,6 +25,9 @@ export default {
   kvEngineLive: "引擎实时命中率",
   kvRecentAvg: "近 20 次请求均值",
   kvNoData: "暂无命中数据",
+  savingsTitle: "已节省",
+  savingsTokens: "累计 {{count}} tokens",
+  savingsNeedPrice: "在设置-通用里填写参考价格",
   live: "实时",
   // System status
   systemStatus: "系统状态",
@@ -93,5 +96,11 @@ export default {
   weeklyActivity: "近 7 日活跃",
   dayStats: "{{label}} · {{requests}} 次 · {{tokens}} tok",
   weekTotal: "共 {{requests}} 次 · {{tokens}} tok",
+  weekTotalSavings: "共 {{requests}} 次 · {{tokens}} tok · 省 ¥{{savings}}",
+  dailySavings: "节省",
+  totalTokensLabel: "总 token",
+  seriesInputUncached: "输入·未命中",
+  seriesInputCached: "输入·命中",
+  seriesOutput: "输出",
   // Sparkline hover tooltip
 };

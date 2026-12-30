@@ -7,10 +7,10 @@ import { useTranslation } from "react-i18next";
 
 import { FamilyMark } from "../components/FamilyMark";
 import { EngineMark } from "../components/Brand";
+import { ActivityBarChart } from "../components/ActivityBarChart";
 import { OnboardingCard } from "../components/OnboardingCard";
 import { isImageModel, isSpeechModel } from "../lib/capabilities";
 import {
-  BarChart,
   Button,
   copyText,
   cx,
@@ -291,6 +291,29 @@ export function OverviewPage() {
       usage: { days: {} },
       liveTps: 0,
     };
+
+  // 省钱估算：本地台账全部历史按三价折算——未命中输入按输入价、命中缓存按
+  // 输入价×折扣、输出按输出价。价格未填时卡片显示破折号引导。
+  const savingsTotals = Object.values(live.usage.days).reduce(
+    (sum, day) => ({
+      prompt: sum.prompt + day.promptTokens,
+      cached: sum.cached + Math.min(day.cachedTokens ?? 0, day.promptTokens),
+      completion: sum.completion + day.completionTokens,
+    }),
+    { prompt: 0, cached: 0, completion: 0 },
+  );
+  const inputPrice = settings?.inputPrice ?? 0;
+  const outputPrice = settings?.outputPrice ?? 0;
+  const cacheDiscount = settings?.cacheDiscount ?? 0;
+  const pricesSet = inputPrice > 0 || outputPrice > 0;
+  const totalSavings =
+    ((savingsTotals.prompt - savingsTotals.cached) / 1_000_000) *
+      inputPrice +
+    (savingsTotals.cached / 1_000_000) *
+      inputPrice *
+      cacheDiscount +
+    (savingsTotals.completion / 1_000_000) * outputPrice;
+  const totalTokens = savingsTotals.prompt + savingsTotals.completion;
 
   const activeCount = running
     ? Math.max(runtime?.activeRequests ?? 0, live.active.length)
@@ -811,8 +834,8 @@ export function OverviewPage() {
 
         </SpotlightCard>
 
-        {/* 2. 双主遥测大卡：预填充 & 解码 */}
-        <div className="grid shrink-0 grid-cols-5 gap-3">
+        {/* 2. 六张遥测大卡：预填充 & 解码 & 上下文 & 内存 & KV & 已省钱 */}
+        <div className="grid shrink-0 grid-cols-6 gap-3">
           {/* 预填充速率 */}
           <SpotlightCard
             className="flex min-h-0 flex-col px-4 py-3"
@@ -944,7 +967,7 @@ export function OverviewPage() {
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={ceiling ? "ceiling" : contextDisplay > 0 ? "tokens" : "empty"}
-                    className="num mt-1 truncate text-[11px] font-medium text-ink3"
+                    className="num mt-1 text-[11px] leading-snug font-medium text-ink3 break-words"
                     initial={{ y: 3 }}
                     animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
@@ -995,21 +1018,23 @@ export function OverviewPage() {
 
             <div className="mt-2 flex items-center justify-between gap-2.5">
               <div className="min-w-0">
-                <div className="flex items-baseline gap-1">
-                  <span
-                    className={cx(
-                      "num text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
-                      systemMemory ? "text-ink" : "text-ink3",
-                    )}
-                  >
-                    {systemMemory ? memory(systemMemory.usedBytes) : "—"}
-                  </span>
-                  {totalMem > 0 ? (
-                    <span className="num truncate text-[11.5px] font-medium text-ink3">
-                      / {gb(totalMem)}
-                    </span>
-                  ) : null}
+                <div
+                  className={cx(
+                    "num text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
+                    systemMemory ? "text-ink" : "text-ink3",
+                  )}
+                >
+                  {systemMemory
+                    ? systemMemory.usedBytes / 1024 ** 3 >= 1
+                      ? (systemMemory.usedBytes / 1024 ** 3).toFixed(1)
+                      : memory(systemMemory.usedBytes)
+                    : "—"}
                 </div>
+                {totalMem > 0 && systemMemory ? (
+                  <div className="num mt-0.5 text-[11px] font-medium text-ink3">
+                    / {gb(totalMem)}
+                  </div>
+                ) : null}
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={
@@ -1019,7 +1044,7 @@ export function OverviewPage() {
                           ? "pct"
                           : "empty"
                     }
-                    className="num mt-1 truncate text-[11px] font-medium text-ink3"
+                    className="num mt-1 text-[11px] leading-snug font-medium text-ink3 break-words"
                     initial={{ y: 3 }}
                     animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
@@ -1087,7 +1112,7 @@ export function OverviewPage() {
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={cacheHitInfo.source ?? "none"}
-                    className="mt-1 truncate text-[11px] font-medium text-ink3"
+                    className="mt-1 text-[11px] leading-snug font-medium text-ink3 break-words"
                     initial={{ y: 3 }}
                     animate={{ y: 0 }}
                     transition={{ duration: 0.15 }}
@@ -1117,6 +1142,43 @@ export function OverviewPage() {
                 }
                 muted={cacheHitInfo.rate === null}
               />
+            </div>
+          </SpotlightCard>
+
+          {/* 已省钱：累计 token × 参考价格；未填价格时给出去设置填价的引导 */}
+          <SpotlightCard
+            className="flex min-h-0 flex-col px-4 py-3"
+            padding="none"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px]"
+                style={{
+                  color: "var(--accent)",
+                  background: "color-mix(in oklab, var(--accent) 12%, transparent)",
+                }}
+              >
+                <Icon name="sparkles" size={13} />
+              </span>
+              <span className="truncate text-[12.5px] font-medium text-ink2">
+                {t("overview.savingsTitle")}
+              </span>
+            </div>
+
+            <div className="my-auto min-w-0">
+              <div
+                className={cx(
+                  "num truncate text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
+                  pricesSet ? "text-ink" : "text-ink3",
+                )}
+              >
+                {pricesSet ? `¥${totalSavings.toFixed(2)}` : "—"}
+              </div>
+              <div className="num mt-1 text-[11px] leading-snug font-medium text-ink3 break-words">
+                {pricesSet
+                  ? t("overview.savingsTokens", { count: tokens(totalTokens) })
+                  : t("overview.savingsNeedPrice")}
+              </div>
             </div>
           </SpotlightCard>
         </div>
@@ -1355,7 +1417,7 @@ export function OverviewPage() {
                   : "flex lg:col-start-2 lg:row-start-2",
               )}
             >
-              <WeeklyActivityCard days={sevenDays} />
+              <WeeklyActivityCard days={sevenDays} settings={settings} />
             </section>
           </aside>
         </div>
@@ -1386,7 +1448,7 @@ function SectionTitle({
           {title}
         </h2>
         {meta ? (
-          <span className="truncate text-[11.5px] text-ink3">{meta}</span>
+          <span className="text-[11.5px] leading-snug text-ink3 break-words">{meta}</span>
         ) : null}
       </div>
       {actions ? (
@@ -2325,8 +2387,22 @@ function EndpointRow({ name, url }: { name: string; url: string }) {
 
 /* ——— 近 7 日活跃 ——— */
 
-function WeeklyActivityCard({ days }: { days: DayActivityPoint[] }) {
+function WeeklyActivityCard({
+  days,
+  settings,
+}: {
+  days: DayActivityPoint[];
+  /// 设置-通用的三价（¥ / 百万 token）与缓存命中折扣。
+  settings: {
+    inputPrice: number;
+    outputPrice: number;
+    cacheDiscount: number;
+  };
+}) {
   const { t } = useTranslation();
+
+  const { inputPrice, outputPrice, cacheDiscount } = settings;
+  const pricesSet = inputPrice > 0 || outputPrice > 0;
 
   const total7dRequests = useMemo(
     () => days.reduce((sum, day) => sum + day.requests, 0),
@@ -2337,16 +2413,52 @@ function WeeklyActivityCard({ days }: { days: DayActivityPoint[] }) {
     [days],
   );
 
+  // 每日折算节省金额（¥）：未命中输入按输入价、命中按输入价×折扣、输出按输出价。
+  const dailySavings = useMemo(
+    () =>
+      days.map(
+        (day) =>
+          ((day.promptTokens - day.cachedTokens) / 1_000_000) * inputPrice +
+          (day.cachedTokens / 1_000_000) * inputPrice * cacheDiscount +
+          (day.completionTokens / 1_000_000) * outputPrice,
+      ),
+    [days, inputPrice, outputPrice, cacheDiscount],
+  );
+  const total7dSavings = dailySavings.reduce((sum, v) => sum + v, 0);
+
   const chartLabels = useMemo(() => days.map((day) => day.shortLabel), [days]);
+  // 未填价格时保持原样：单柱总 token；填了才拆三段堆叠。
   const chartSeries = useMemo(
-    () => [
-      {
-        key: "tokens",
-        label: "Tokens",
-        data: days.map((day) => day.totalTokens),
-      },
-    ],
-    [days],
+    () =>
+      pricesSet
+        ? [
+            {
+              key: "inputUncached",
+              label: t("overview.seriesInputUncached"),
+              data: days.map((day) => day.promptTokens - day.cachedTokens),
+              color: "var(--accent-fill)",
+            },
+            {
+              key: "inputCached",
+              label: t("overview.seriesInputCached"),
+              data: days.map((day) => day.cachedTokens),
+              color: "var(--warn)",
+            },
+            {
+              key: "output",
+              label: t("overview.seriesOutput"),
+              data: days.map((day) => day.completionTokens),
+              color: "var(--info)",
+            },
+          ]
+        : [
+            {
+              key: "tokens",
+              label: "Tokens",
+              data: days.map((day) => day.totalTokens),
+            },
+          ],
+    [days, t, pricesSet],
   );
 
   return (
@@ -2355,22 +2467,38 @@ function WeeklyActivityCard({ days }: { days: DayActivityPoint[] }) {
         title={t("overview.weeklyActivity")}
         meta={
           <span className="num">
-            {t("overview.weekTotal", {
-              requests: total7dRequests,
-              tokens: tokens(total7dTokens),
-            })}
+            {pricesSet
+              ? t("overview.weekTotalSavings", {
+                  requests: total7dRequests,
+                  tokens: tokens(total7dTokens),
+                  savings: total7dSavings.toFixed(2),
+                })
+              : t("overview.weekTotal", {
+                  requests: total7dRequests,
+                  tokens: tokens(total7dTokens),
+                })}
           </span>
         }
       />
 
-      <div className="mt-2 flex min-h-[72px] flex-1 flex-col">
-        <BarChart
+      <div className="relative mt-2 flex min-h-[72px] flex-1 flex-col">
+        <ActivityBarChart
           labels={chartLabels}
           series={chartSeries}
+          stacked={pricesSet}
           showGrid={false}
           showLegend={false}
           height="auto"
           formatValue={(v) => tokens(v)}
+          stackedTotalLabel={t("overview.totalTokensLabel")}
+          tooltipExtra={
+            pricesSet
+              ? (index) => ({
+                  label: t("overview.dailySavings"),
+                  value: `¥${dailySavings[index].toFixed(2)}`,
+                })
+              : undefined
+          }
         />
       </div>
     </div>
