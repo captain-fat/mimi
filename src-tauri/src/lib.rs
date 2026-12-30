@@ -23,6 +23,7 @@ mod sharing;
 mod state;
 mod sysmon;
 mod text_tools;
+mod threed;
 mod tray;
 mod tts;
 mod updater;

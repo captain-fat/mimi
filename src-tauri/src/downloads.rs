@@ -194,6 +194,46 @@ pub fn installs_for(paths: &Paths, repo: &str) -> Vec<RepoInstall> {
                 })
             });
             result.extend(splash);
+        } else if engine == "nuomi" {
+            let mut nuomi: Vec<RepoInstall> = Vec::new();
+            if let Some(root) = path.parent() {
+                if let Ok(entries) = std::fs::read_dir(root) {
+                    let mut folders: Vec<PathBuf> = entries
+                        .flatten()
+                        .map(|entry| entry.path())
+                        .filter(|candidate| {
+                            candidate.is_dir()
+                                && candidate
+                                    .file_name()
+                                    .map(|name| {
+                                        let name = name.to_string_lossy();
+                                        !name.starts_with('_') && !name.starts_with('.')
+                                    })
+                                    .unwrap_or(false)
+                                && sibling_is_of(
+                                    base,
+                                    base.rsplit('/').next().unwrap_or(base),
+                                    candidate,
+                                )
+                        })
+                        .collect();
+                    folders.sort();
+                    for folder in folders {
+                        if let Some(view) = install_view(Some(engine), false, &folder, &mut seen) {
+                            nuomi.push(view);
+                        }
+                    }
+                }
+            }
+            nuomi.sort_by(|left, right| {
+                right.complete.cmp(&left.complete).then_with(|| {
+                    right
+                        .modified
+                        .partial_cmp(&left.modified)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+            });
+            result.extend(nuomi);
         } else if let Some(view) = install_view(Some(engine), false, &path, &mut seen) {
             result.push(view);
         }
@@ -819,6 +859,9 @@ impl DownloadManager {
         if targets.is_empty() {
             return Err("共享下载至少要选择一个引擎".into());
         }
+        if targets.iter().any(|engine| engine == "nuomi") {
+            return Err("NUOMI 模型包不支持共享权重下载".into());
+        }
         let destination = crate::sharing::shared_path(&state.paths, &base);
         if !paths::contains(&destination, &state.paths.shared_models_dir()) {
             return Err("共享下载目标不在共享模型目录内".into());
@@ -915,7 +958,13 @@ impl DownloadManager {
             return Err("仓库名必须是 owner/name".into());
         }
         let layout = crate::models::pack_layout(&state.paths, engine);
-        let destination = if engine == "splash" {
+        let destination = if engine == "nuomi" {
+            let spec = variant
+                .as_deref()
+                .filter(|value| crate::hub::is_ml_flito_spec(value))
+                .ok_or_else(|| "NUOMI 模型下载需要选择 FLiTo 规格".to_string())?;
+            state.paths.models_dir(engine).join(spec)
+        } else if engine == "splash" {
             state.paths.models_dir(engine)
         } else {
             crate::engine::store::model_path(&state.paths, engine, layout, &repo)
@@ -933,6 +982,9 @@ impl DownloadManager {
                 Some(value) => format!("{base}:{value}"),
                 None => base.clone(),
             },
+            _ if engine == "nuomi" => variant
+                .clone()
+                .unwrap_or_else(|| paths::model_folder_name(&base)),
             crate::engine::descriptor::ModelLayout::Nested => base.clone(),
             _ => paths::model_folder_name(&base),
         };
@@ -1149,24 +1201,14 @@ impl DownloadManager {
         };
         if let Err(error) = result {
             if cancel.is_cancelled() {
-                // `cancel_download` already marked the task cancelled; an
-                // unwinding run must not turn that into "paused".
-                let cancelled = self
-                    .tasks
-                    .lock()
-                    .get(&id)
-                    .map(|runtime| runtime.task.state == "cancelled")
-                    .unwrap_or(false);
-                self.announce_state(
-                    &state,
-                    &id,
-                    epoch,
-                    if cancelled { "cancelled" } else { "paused" },
-                    None,
-                );
+                self.announce_interrupted(&state, &id, epoch);
             } else {
                 self.announce_state(&state, &id, epoch, "failed", Some(error));
             }
+            return;
+        }
+        if cancel.is_cancelled() {
+            self.announce_interrupted(&state, &id, epoch);
             return;
         }
         if let Some(engines) = shared {
@@ -1201,6 +1243,28 @@ impl DownloadManager {
                 )
             })
             .unwrap_or((destination, updating));
+        if engine == "nuomi" && !draft {
+            self.set_phase(&state, &id, epoch, "preparing_nuomi_aux");
+            if let Err(error) = finalize_nuomi_model(
+                &state,
+                &destination,
+                variant.as_deref().unwrap_or(""),
+                &cancel,
+            )
+            .await
+            {
+                if cancel.is_cancelled() {
+                    self.announce_interrupted(&state, &id, epoch);
+                } else {
+                    self.announce_state(&state, &id, epoch, "failed", Some(error));
+                }
+                return;
+            }
+            if cancel.is_cancelled() {
+                self.announce_interrupted(&state, &id, epoch);
+                return;
+            }
+        }
         let _ = std::fs::remove_file(destination.join(INCOMPLETE_MARKER));
         self.announce_state(&state, &id, epoch, "done", None);
         state.log_line(
@@ -2048,6 +2112,27 @@ impl DownloadManager {
         now_seconds() - *self.last_persist.lock() >= PERSIST_INTERVAL_SECONDS
     }
 
+    /// Report a stop caused by pause/cancel without overriding the state the
+    /// user's action already wrote. A resumed run has a newer epoch, so its
+    /// state is left alone.
+    fn announce_interrupted(&self, state: &Arc<crate::state::AppState>, id: &str, epoch: u64) {
+        // `cancel_download` already marked the task cancelled; an unwinding
+        // run must not turn that into "paused".
+        let cancelled = self
+            .tasks
+            .lock()
+            .get(id)
+            .map(|runtime| runtime.task.state == "cancelled")
+            .unwrap_or(false);
+        self.announce_state(
+            state,
+            id,
+            epoch,
+            if cancelled { "cancelled" } else { "paused" },
+            None,
+        );
+    }
+
     /// Returns whether the transition applied. A cancelled run that is still
     /// unwinding has an older epoch and must not touch the current run.
     fn set_state(&self, id: &str, epoch: u64, state: &str, error: Option<String>) -> bool {
@@ -2625,6 +2710,362 @@ fn folder_slug(value: &str) -> String {
     }
 }
 
+const NUOMI_DINOV2_REPO_URL: &str =
+    "https://github.com/facebookresearch/dinov2/archive/refs/heads/main.tar.gz";
+const NUOMI_DINOV2_WEIGHTS_URL: &str =
+    "https://dl.fbaipublicfiles.com/dinov2/dinov2_vitl14/dinov2_vitl14_reg4_pretrain.pth";
+const NUOMI_VGG16_WEIGHTS_URL: &str = "https://download.pytorch.org/models/vgg16-397923af.pth";
+const NUOMI_REMBG_WEIGHTS_URL: &str =
+    "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx";
+const NUOMI_DINO_BYTES: u64 = 1_217_607_321;
+const NUOMI_VGG16_BYTES: u64 = 553_433_881;
+const NUOMI_REMBG_BYTES: u64 = 1_024_331_469;
+
+/// Serializes first-time preparation of `models/nuomi/_shared`: two different
+/// FLiTo specs can finish downloading at the same time, and both would otherwise
+/// race on the same archive / `.part` / extraction directory.
+static NUOMI_SHARED_AUX_LOCK: std::sync::LazyLock<tokio::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| tokio::sync::Mutex::new(()));
+
+fn file_has_size(path: &Path, expected: u64) -> bool {
+    path.metadata()
+        .map(|meta| meta.is_file() && meta.len() == expected)
+        .unwrap_or(false)
+}
+
+fn dinov2_repo_complete(root: &Path) -> bool {
+    root.join("hubconf.py").is_file() && root.join("dinov2/__init__.py").is_file()
+}
+
+/// Whether `root` contains the auxiliary weights a NUOMI model needs, laid out
+/// either as a model bundle (`root/torch`, `root/rembg`) or as `models/nuomi/_shared`.
+fn nuomi_aux_complete(root: &Path) -> bool {
+    let torch = root.join("torch");
+    dinov2_repo_complete(&torch.join("hub/facebookresearch_dinov2_main"))
+        && file_has_size(
+            &torch.join("hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            NUOMI_DINO_BYTES,
+        )
+        && file_has_size(
+            &torch.join("hub/checkpoints/vgg16-397923af.pth"),
+            NUOMI_VGG16_BYTES,
+        )
+        && file_has_size(&root.join("rembg/bria-rmbg.onnx"), NUOMI_REMBG_BYTES)
+}
+
+/// Copy an auxiliary tree with hard links so sharing weights across model
+/// variants does not duplicate gigabytes while staying relocatable per file.
+fn copy_nuomi_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst)
+        .map_err(|error| format!("创建目录 {} 失败：{error}", dst.display()))?;
+    let entries = std::fs::read_dir(src)
+        .map_err(|error| format!("读取目录 {} 失败：{error}", src.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("读取 {} 失败：{error}", src.display()))?;
+        let path = entry.path();
+        let target = dst.join(entry.file_name());
+        if path.is_dir() {
+            copy_nuomi_tree(&path, &target)?;
+        } else if path.is_file() {
+            if target.is_file()
+                && target.metadata().map(|meta| meta.len()).ok()
+                    == path.metadata().map(|meta| meta.len()).ok()
+            {
+                continue;
+            }
+            let _ = std::fs::remove_file(&target);
+            if std::fs::hard_link(&path, &target).is_err() {
+                std::fs::copy(&path, &target)
+                    .map_err(|error| format!("复制 {} 失败：{error}", path.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn fetch_nuomi_asset(
+    state: &Arc<crate::state::AppState>,
+    url: &str,
+    destination: &Path,
+    expected_bytes: Option<u64>,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if expected_bytes
+        .map(|expected| file_has_size(destination, expected))
+        .unwrap_or_else(|| {
+            destination.is_file()
+                && destination
+                    .metadata()
+                    .map(|meta| meta.len() > 0)
+                    .unwrap_or(false)
+        })
+    {
+        return Ok(());
+    }
+    if destination.exists() {
+        let _ = std::fs::remove_file(destination);
+    }
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    if let Some(parent) = destination.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("创建目录 {} 失败：{error}", parent.display()))?;
+    }
+    let name = destination
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("download");
+    let part = destination.with_file_name(format!("{name}.part"));
+    let response = tokio::select! {
+        _ = cancel.cancelled() => return Err("已取消".into()),
+        result = state.http.get(url).timeout(Duration::from_secs(3600)).send() => {
+            result.map_err(|error| format!("下载 NUOMI 辅助权重失败（{url}）：{error}"))?
+        }
+    };
+    if !response.status().is_success() {
+        return Err(format!(
+            "下载 NUOMI 辅助权重失败（{url}）：HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|error| format!("写入 {} 失败：{error}", part.display()))?;
+    let mut stream = response.bytes_stream();
+    loop {
+        let next = tokio::select! {
+            _ = cancel.cancelled() => {
+                drop(file);
+                let _ = std::fs::remove_file(&part);
+                return Err("已取消".into());
+            }
+            next = stream.next() => next,
+        };
+        let Some(chunk) = next else {
+            break;
+        };
+        let chunk = chunk.map_err(|error| format!("下载 NUOMI 辅助权重失败（{url}）：{error}"))?;
+        file.write_all(&chunk)
+            .await
+            .map_err(|error| format!("写入 {} 失败：{error}", part.display()))?;
+    }
+    file.flush()
+        .await
+        .map_err(|error| format!("写入 {} 失败：{error}", part.display()))?;
+    drop(file);
+    if let Some(expected) = expected_bytes {
+        let written = std::fs::metadata(&part)
+            .map(|meta| meta.len())
+            .unwrap_or_default();
+        if written != expected {
+            let _ = std::fs::remove_file(&part);
+            return Err(format!(
+                "下载 NUOMI 辅助权重大小不符（{url}）：{written} != {expected}"
+            ));
+        }
+    }
+    std::fs::rename(&part, destination)
+        .map_err(|error| format!("保存 {} 失败：{error}", destination.display()))?;
+    Ok(())
+}
+
+async fn ensure_dinov2_hub_repo(
+    state: &Arc<crate::state::AppState>,
+    target: &Path,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if dinov2_repo_complete(target) {
+        return Ok(());
+    }
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let archive = target
+        .parent()
+        .map(|parent| parent.join(".dinov2-main.tar.gz"))
+        .ok_or_else(|| "DINOv2 hub 目录没有父目录".to_string())?;
+    let _ = std::fs::remove_file(&archive);
+    fetch_nuomi_asset(state, NUOMI_DINOV2_REPO_URL, &archive, None, cancel).await?;
+    let archive_path = archive.clone();
+    let target_dir = target.to_path_buf();
+    let unpacked = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        std::fs::create_dir_all(&target_dir)?;
+        let file = std::fs::File::open(&archive_path)?;
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut entries = tar::Archive::new(decoder);
+        for entry in entries.entries()? {
+            let mut entry = entry?;
+            let path = entry.path()?.into_owned();
+            let mut components = path.components();
+            components.next();
+            let rest: PathBuf = components.collect();
+            if rest.as_os_str().is_empty()
+                || rest
+                    .components()
+                    .any(|component| !matches!(component, Component::Normal(_)))
+            {
+                continue;
+            }
+            let destination = target_dir.join(&rest);
+            let kind = entry.header().entry_type();
+            if kind.is_dir() {
+                std::fs::create_dir_all(&destination)?;
+            } else if kind.is_file() {
+                if let Some(parent) = destination.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                entry.unpack(&destination)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|error| format!("解压 DINOv2 代码失败：{error}"))?;
+    unpacked.map_err(|error| format!("解压 DINOv2 代码失败：{error}"))?;
+    let _ = std::fs::remove_file(&archive);
+    if !dinov2_repo_complete(target) {
+        return Err("DINOv2 代码解压后缺少 hubconf.py / dinov2 包".into());
+    }
+    Ok(())
+}
+
+/// Move auxiliary weights from an already installed model bundle into the
+/// shared location; returns whether the shared copy is now complete.
+fn reuse_nuomi_aux(models_root: &Path, shared: &Path) -> Result<bool, String> {
+    if nuomi_aux_complete(shared) {
+        return Ok(true);
+    }
+    let mut source = None;
+    if let Ok(entries) = std::fs::read_dir(models_root) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() && path != shared && nuomi_aux_complete(&path) {
+                source = Some(path);
+                break;
+            }
+        }
+    }
+    let Some(source) = source else {
+        return Ok(false);
+    };
+    std::fs::create_dir_all(shared)
+        .map_err(|error| format!("创建 {} 失败：{error}", shared.display()))?;
+    copy_nuomi_tree(&source.join("torch"), &shared.join("torch"))?;
+    copy_nuomi_tree(&source.join("rembg"), &shared.join("rembg"))?;
+    Ok(nuomi_aux_complete(shared))
+}
+
+async fn ensure_nuomi_shared_aux(
+    state: &Arc<crate::state::AppState>,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let _guard = tokio::select! {
+        _ = cancel.cancelled() => return Err("已取消".into()),
+        guard = NUOMI_SHARED_AUX_LOCK.lock() => guard,
+    };
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let models_root = state.paths.models_dir("nuomi");
+    let shared = models_root.join("_shared");
+    if nuomi_aux_complete(&shared) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&shared)
+        .map_err(|error| format!("创建 {} 失败：{error}", shared.display()))?;
+    if !nuomi_aux_complete(&shared) && reuse_nuomi_aux(&models_root, &shared)? {
+        state.log_line(
+            "app",
+            "info",
+            "NUOMI：复用已安装模型目录中的共享辅助权重（DINOv2 / VGG16 / BRIA RMBG）",
+        );
+    }
+    if !nuomi_aux_complete(&shared) {
+        state.log_line(
+            "app",
+            "info",
+            "NUOMI：下载共享辅助权重（DINOv2 / VGG16 / BRIA RMBG，约 2.8 GB）",
+        );
+        ensure_dinov2_hub_repo(
+            state,
+            &shared.join("torch/hub/facebookresearch_dinov2_main"),
+            cancel,
+        )
+        .await?;
+        fetch_nuomi_asset(
+            state,
+            NUOMI_DINOV2_WEIGHTS_URL,
+            &shared.join("torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            Some(NUOMI_DINO_BYTES),
+            cancel,
+        )
+        .await?;
+        fetch_nuomi_asset(
+            state,
+            NUOMI_VGG16_WEIGHTS_URL,
+            &shared.join("torch/hub/checkpoints/vgg16-397923af.pth"),
+            Some(NUOMI_VGG16_BYTES),
+            cancel,
+        )
+        .await?;
+        fetch_nuomi_asset(
+            state,
+            NUOMI_REMBG_WEIGHTS_URL,
+            &shared.join("rembg/bria-rmbg.onnx"),
+            Some(NUOMI_REMBG_BYTES),
+            cancel,
+        )
+        .await?;
+    }
+    if !nuomi_aux_complete(&shared) {
+        return Err("NUOMI 共享辅助权重不完整".into());
+    }
+    Ok(())
+}
+
+async fn finalize_nuomi_model(
+    state: &Arc<crate::state::AppState>,
+    destination: &Path,
+    variant: &str,
+    cancel: &CancellationToken,
+) -> Result<(), String> {
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let label =
+        hub::ml_flito_label(variant).ok_or_else(|| format!("未知 FLiTo 模型规格：{variant}"))?;
+    let checkpoint = destination.join(format!("{variant}.ckpt"));
+    let tokenizer = destination.join("lito_new_ft_voxel.ckpt");
+    if !checkpoint.is_file() || !tokenizer.is_file() {
+        return Err("NUOMI 模型文件不完整：缺少 checkpoint 或 lito_new_ft_voxel.ckpt".into());
+    }
+    ensure_nuomi_shared_aux(state, cancel).await?;
+    if cancel.is_cancelled() {
+        return Err("已取消".into());
+    }
+    let manifest = serde_json::json!({
+        "schemaVersion": 1,
+        "id": variant,
+        "name": label,
+        "checkpoint": format!("{variant}.ckpt"),
+        "voxel_decoder": "lito_new_ft_voxel.ckpt",
+        "torch_home": "../_shared/torch",
+        "u2net_home": "../_shared/rembg",
+    });
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|error| format!("NUOMI 模型清单编码失败：{error}"))?;
+    let temporary = destination.join("model.json.tmp");
+    std::fs::write(&temporary, text)
+        .map_err(|error| format!("写入 NUOMI 模型清单失败：{error}"))?;
+    std::fs::rename(&temporary, destination.join("model.json"))
+        .map_err(|error| format!("保存 NUOMI 模型清单失败：{error}"))?;
+    Ok(())
+}
+
 /// The files one download fetches: the selected build with all its shards and
 /// projectors, and the shared companion (n-gram table) that completes a part
 /// the repository publishes once. Files of other builds never come along.
@@ -2633,6 +3074,27 @@ fn plan_download(
     variant: Option<&str>,
     companion: Option<&str>,
 ) -> Result<DownloadPlan, String> {
+    if hub::is_ml_flito_files(files) {
+        let variant = variant
+            .ok_or_else(|| "请选择 FLiTo 模型规格（1-step / 4-step / teacher）".to_string())?;
+        let selected = hub::ml_flito_files(files, variant)?;
+        let planned = selected
+            .into_iter()
+            .map(|file| PlannedFile {
+                remote: file.name.clone(),
+                local: file.name,
+                bytes: file.bytes,
+                sha256: file.sha256,
+                etag: file.etag,
+                repo: None,
+                revision: None,
+            })
+            .collect();
+        return Ok(DownloadPlan {
+            files: planned,
+            target: None,
+        });
+    }
     let targets = hub::gguf_targets(files);
     if targets.is_empty() {
         // MLX checkpoints and other layouts keep the previous rule: every
@@ -4223,6 +4685,112 @@ mod tests {
         assert!(manager.set_state("task", 7, "done", None));
         assert_eq!(manager.list()[0].state, "done");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ml_flito_plan_downloads_only_the_selected_checkpoint_and_tokenizer() {
+        let file = |name: &str, bytes: u64| HubFile {
+            name: name.into(),
+            bytes,
+            lfs: true,
+            sha256: None,
+            etag: None,
+        };
+        let files = vec![
+            file("flito_1step.ckpt", 4_061_199_807),
+            file("flito_4step_dmdinit.ckpt", 3_609_667_257),
+            file("flito_4step_dmdinit_stage1.ckpt", 8_627_357_427),
+            file("lito_new_ft_voxel.ckpt", 1_099_264_753),
+            file("lito_new.ckpt", 1_099_327_453),
+        ];
+        let plan = plan_download(&files, Some("flito_4step_dmdinit"), None).unwrap();
+        let names: Vec<&str> = plan.files.iter().map(|row| row.remote.as_str()).collect();
+        assert_eq!(
+            names,
+            ["flito_4step_dmdinit.ckpt", "lito_new_ft_voxel.ckpt"]
+        );
+        assert!(plan_download(&files, None, None).is_err());
+    }
+
+    #[test]
+    fn nuomi_shared_aux_reuses_existing_bundle_weights() {
+        let root = std::env::temp_dir().join(format!("mimi-nuomi-aux-{}", uuid::Uuid::new_v4()));
+        let bundle = root.join("flito_1step");
+        let sparse = |path: &Path, bytes: u64| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let file = std::fs::File::create(path).unwrap();
+            file.set_len(bytes).unwrap();
+        };
+        for relative in [
+            "torch/hub/facebookresearch_dinov2_main/hubconf.py",
+            "torch/hub/facebookresearch_dinov2_main/dinov2/__init__.py",
+        ] {
+            let path = bundle.join(relative);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"code").unwrap();
+        }
+        sparse(
+            &bundle.join("torch/hub/checkpoints/dinov2_vitl14_reg4_pretrain.pth"),
+            NUOMI_DINO_BYTES,
+        );
+        sparse(
+            &bundle.join("torch/hub/checkpoints/vgg16-397923af.pth"),
+            NUOMI_VGG16_BYTES,
+        );
+        sparse(&bundle.join("rembg/bria-rmbg.onnx"), NUOMI_REMBG_BYTES);
+        let shared = root.join("_shared");
+        assert!(nuomi_aux_complete(&bundle));
+        assert!(!nuomi_aux_complete(&shared));
+        assert!(reuse_nuomi_aux(&root, &shared).unwrap());
+        assert!(nuomi_aux_complete(&shared));
+        // A truncated file from a raced/crashed download must not be accepted.
+        let rembg = shared.join("rembg/bria-rmbg.onnx");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&rembg)
+            .unwrap()
+            .set_len(NUOMI_REMBG_BYTES - 1)
+            .unwrap();
+        assert!(!nuomi_aux_complete(&shared));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installs_for_finds_nuomi_spec_folders() {
+        let root =
+            std::env::temp_dir().join(format!("mimi-nuomi-install-{}", uuid::Uuid::new_v4()));
+        let paths = Paths {
+            home: root.clone(),
+            support: root.join("support"),
+            logs: root.join("logs"),
+        };
+        let spec = paths.support.join("models/nuomi/flito_4step_dmdinit");
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(spec.join("model.json"), b"{}").unwrap();
+        std::fs::write(spec.join("lito_new_ft_voxel.ckpt"), b"tokenizer").unwrap();
+        ModelManifest {
+            repo: "apple/FLiTo".into(),
+            variant: Some("flito_4step_dmdinit".into()),
+            complete: true,
+            ..Default::default()
+        }
+        .save(&spec)
+        .unwrap();
+        let shared = paths.support.join("models/nuomi/_shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        std::fs::write(shared.join("model.json"), b"{}").unwrap();
+
+        let installs = installs_for(&paths, "apple/FLiTo");
+        let row = installs
+            .iter()
+            .find(|row| row.engine.as_deref() == Some("nuomi"))
+            .expect("NUOMI spec folder is listed");
+        assert_eq!(row.variant.as_deref(), Some("flito_4step_dmdinit"));
+        assert!(row.complete);
+        assert!(!installs
+            .iter()
+            .any(|row| row.destination.ends_with("_shared")));
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

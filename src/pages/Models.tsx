@@ -68,6 +68,7 @@ const CAPABILITY_LABELS: Record<string, string> = {
   video: "models.capVideo",
   speech: "models.capSpeech",
   audio: "models.capSpeech",
+  "3d": "models.cap3d",
 };
 
 const CAPABILITY_FILTERS = [
@@ -76,6 +77,7 @@ const CAPABILITY_FILTERS = [
   { id: "image", labelKey: "models.capImage" },
   { id: "video", labelKey: "models.capVideo" },
   { id: "speech", labelKey: "models.capSpeech" },
+  { id: "3d", labelKey: "models.cap3d" },
 ];
 
 const keyOf = (engine: string, model: string) => `${engine}\u0000${model}`;
@@ -201,6 +203,9 @@ export function ModelsPage() {
       toast.info(t("models.speechModelToast", { model: shortModel(model.id) }));
       return;
     }
+    if (model.capabilities.includes("3d")) {
+      return;
+    }
     if (model.capabilities.includes("image")) {
       setBusy(`use:${engine.id}:${model.id}`);
       try {
@@ -280,76 +285,20 @@ export function ModelsPage() {
   return (
     <div className="h-full overflow-y-auto overflow-x-hidden">
       <div className="mx-auto w-full max-w-[1120px] space-y-4 px-1 pb-12 pt-0.5">
-        {/* 库 Toolbar 的左右槽各占一半宽（flex-1）：模型页顶栏的五枚引擎分段
-            （全部 + 四引擎，带模型数）单行要约 560px，被压进左槽半宽（1120px
-            内容列下约 405px）后 flex-wrap 折成两行，58px 高的分段控件溢出
-            48px 定高顶栏——第二行压过分隔线贴到筛选卡上，与右侧动作纵向错开；
-            右槽占着半宽却只装得下约 150px 内容，中间留出一大段空白。改用同款
-            视觉规格、按内容取宽的顶栏：左槽随分段取宽，右侧动作固定不缩；
-            窗口窄到放不下时整栏换行加高，不再溢出裁切。 */}
-        <header className="flex min-h-[48px] flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line bg-surface px-4">
-          <nav className="flex min-w-0 items-center">
-            <Segmented
-              value={scope}
-              size="sm"
-              className="min-w-0 flex-wrap"
-              onChange={setScope}
-              options={[
-                {
-                  value: "all",
-                  label: (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Icon name="models" size={13} />
-                      <span>{t("models.all")}</span>
-                      <span
-                        className={cx(
-                          "num font-mono text-[10.5px] transition-colors duration-150",
-                          scope === "all" ? "text-accent" : "text-ink3",
-                        )}
-                      >
-                        {totalModels}
-                      </span>
-                    </span>
-                  ),
-                },
-                ...engines.map((engine) => {
-                  const active = scope === engine.id;
-                  const running =
-                    engine.runtime.state !== "stopped" && engine.runtime.state !== "failed";
-                  return {
-                    value: engine.id,
-                    disabled: !engine.installed,
-                    label: (
-                      <span className="inline-flex items-center gap-1.5">
-                        <EngineMark engine={engine.id} accent={engine.accent} size={14} />
-                        <span>{engine.name}</span>
-                        {engine.installed ? (
-                          <span
-                            className={cx(
-                              "num font-mono text-[10.5px] transition-colors duration-150",
-                              active ? "text-accent" : "text-ink3",
-                            )}
-                          >
-                            {engine.models.length}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-ink3">{t("models.notInstalled")}</span>
-                        )}
-                        {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
-                        {running ? (
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: "var(--good)" }}
-                            title={t("models.engineRunning")}
-                          />
-                        ) : null}
-                      </span>
-                    ),
-                  };
-                }),
-              ]}
-            />
-          </nav>
+        {/* 模型页有六个引擎分段（全部 + 五个引擎）：和右侧动作挤在同一行时会被
+            挤到第二行，顶栏高度突变；放进筛选卡占满整行，顶栏只留标题/统计与
+            动作。顶栏和筛选卡统一用 surface-card + rounded-card，圆角不再缺失。 */}
+        <header className="surface-card flex min-h-[52px] flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-card px-4 py-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="text-[13px] font-semibold text-ink">{t("models.title")}</span>
+            <span className="text-[11px] text-ink3">
+              {t("models.summary", {
+                models: totalModels,
+                installed: installed.length,
+                total: engines.length,
+              })}
+            </span>
+          </div>
           <div className="flex shrink-0 items-center gap-2">
             {/* 下载中心按钮随任务到达/清空挂载卸载（轮询）：纯位移入场、无 exit；
                 内部 spinner/图标与任务数同为轮询驱动，keyed 重挂载 + 位移入场。 */}
@@ -415,6 +364,69 @@ export function ModelsPage() {
           />
         ) : (
           <section className="surface-card rounded-card px-5 py-4">
+            <div className="mb-3 w-full min-w-0">
+              <Segmented
+                value={scope}
+                size="sm"
+                fullWidth
+                className="min-w-0"
+                onChange={setScope}
+                options={[
+                  {
+                    value: "all",
+                    label: (
+                      <span className="flex items-center gap-1.5">
+                        <Icon name="models" size={13} />
+                        <span>{t("models.all")}</span>
+                        <span
+                          className={cx(
+                            "num font-mono text-[10.5px] transition-colors duration-150",
+                            scope === "all" ? "text-accent" : "text-ink3",
+                          )}
+                        >
+                          {totalModels}
+                        </span>
+                      </span>
+                    ),
+                  },
+                  ...engines.map((engine) => {
+                    const active = scope === engine.id;
+                    const running =
+                      engine.runtime.state !== "stopped" && engine.runtime.state !== "failed";
+                    return {
+                      value: engine.id,
+                      disabled: !engine.installed,
+                      label: (
+                        <span className="flex items-center gap-1.5">
+                          <EngineMark engine={engine.id} accent={engine.accent} size={14} />
+                          <span>{engine.name}</span>
+                          {engine.installed ? (
+                            <span
+                              className={cx(
+                                "num font-mono text-[10.5px] transition-colors duration-150",
+                                active ? "text-accent" : "text-ink3",
+                              )}
+                            >
+                              {engine.models.length}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-ink3">{t("models.notInstalled")}</span>
+                          )}
+                          {/* 引擎运行点随 snapshot 轮询显隐：即时显形，不动 opacity。 */}
+                          {running ? (
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: "var(--good)" }}
+                              title={t("models.engineRunning")}
+                            />
+                          ) : null}
+                        </span>
+                      ),
+                    };
+                  }),
+                ]}
+              />
+            </div>
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-2">
               <SearchInput
@@ -728,6 +740,7 @@ function ModelRowView({
   const lastUsed = engine.lastModel === model.id;
   const loaded = runtime.model === model.id || runtime.loadedModels.includes(model.id);
   const speech = isSpeechModel(model);
+  const threeD = model.capabilities.includes("3d");
   const imageDefault = model.capabilities.includes("image") && engine.imageModel === model.id;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<{
@@ -868,7 +881,7 @@ function ModelRowView({
             {t("models.lastUsed")}
           </motion.span>
         ) : null}
-        {speech ? null : model.capabilities.includes("image") ? (
+        {speech || threeD ? null : model.capabilities.includes("image") ? (
           imageDefault ? null : (
             <motion.span
               key="setImage"
@@ -895,13 +908,15 @@ function ModelRowView({
             </Button>
           </motion.span>
         )}
-        <IconButton
-          size="iconMd"
-          variant="secondary"
-          icon="sliders"
-          label={t("models.modelSettings")}
-          onClick={onSettings}
-        />
+        {threeD ? null : (
+          <IconButton
+            size="iconMd"
+            variant="secondary"
+            icon="sliders"
+            label={t("models.modelSettings")}
+            onClick={onSettings}
+          />
+        )}
         <IconButton
           size="iconMd"
           variant="secondary"
@@ -1697,7 +1712,9 @@ function DownloadTaskCard({
     task.state === "downloading"
       ? task.phase === "verifying"
         ? t("models.verifying")
-        : task.updating
+        : task.phase === "preparing_nuomi_aux"
+          ? t("models.preparingNuomiAux")
+          : task.updating
           ? t("models.updating")
           : null
       : task.state === "paused"

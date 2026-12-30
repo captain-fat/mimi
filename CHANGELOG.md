@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **接入 NUOMI 3D 生成引擎，对话里直接「图生 3D」。** 新增引擎 `nuomi`（默认端口 8500，能力 `3d`，辅助槽位 `nuomi#3d`）：NUOMI 是独立引擎仓库 `imi4u36d/nuomi`，提供 `bin/nuomi serve` 与基于 `apple/ml-flito` 的运行时（只监听 `127.0.0.1`，启动不自动下载权重）；MIMI 侧用 `scripts/engines/build-nuomi-pack.sh` 从 GitHub tag 构建包含 `ml-flito` 与 pixi `infer` 环境的自包含 pack，经统一的 `pack-index.json` / `packs` release 流程安装。任何已安装对话模型都会获得 `generate_3d` 工具：默认把用户本轮附带的图片（或 `generate_images` 生成图片的路径传给 `image`）经 `/preprocess` → `/generate-stream` → `/decode-sdf-mesh-stream` 转成 SDF 网格 `.glb`，保存到支持目录 `models3d/` 并作为 3D 文件卡片附在回复里（可在对话内直接 360° 拖拽旋转 / 滚轮缩放预览，也可用默认应用打开 / 在 Finder 中显示；预览按视口懒加载 three.js，离开视口释放 WebGL 上下文）。默认优先使用质量更好的 4-step 模型（`flito_4step_dmdinit`，没有时回退 1-step），预处理开启边缘去污染（`decontaminate`）；3D 引擎连接中断时自动重启并重试一次。引擎页新增 NUOMI 条目与「3D 服务」状态、品牌色与日志源，`app_control` 的 `engine_status` 同时报告 3D 助手。NUOMI 是纯辅助引擎：不会被设为默认/当前对话引擎、不会随应用启动自动拉起，也不会在启动时停掉正在运行的对话引擎；模型只在 `generate_3d` 调用时按需启动。运行时按其他引擎的方式集成：`build-nuomi-pack.sh` 从 `imi4u36d/nuomi` 的 GitHub tag 构建自包含 pack（含 `apple/ml-flito` + pixi `infer` 环境与内置 pixi 启动器），纳入 `pack-refresh` 计划/CI 发布与 `pack-index.json` 安装流程；manifest 统一使用 `{models}` / `{model}`，3D 模型包放在 MIMI 的 `models/nuomi/<id>/` 并由模型页管理。旧配置里被错误写成默认/当前的 `nuomi` 会在启动时自动清理。
+
 ### 修复
 
 - **设置页切到日志菜单不再卡顿。** 日志行挂载时不再逐行同步读取 `scrollWidth`，避免 `content-visibility` 跳过的上千行被逐行强制排版（WKWebView 下切换一次卡半秒）；长行改为悬停或点击时才测量是否溢出，首屏已有行直接以普通元素渲染，仅切入后新到的行保留入场位移与展开高度动画。

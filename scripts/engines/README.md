@@ -12,9 +12,24 @@ scripts/engines/build-mtplx-pack.sh     # -> vendor/engines/mtplx/2.13.3
 scripts/engines/build-omlx-pack.sh      # -> vendor/engines/omlx/0.8.5    (~1.2 GB)
 scripts/engines/build-splash-pack.sh    # -> vendor/engines/splash/1.7.5
 scripts/engines/build-mlx-serve-pack.sh # -> vendor/engines/mlx-serve/26.11.4
+scripts/engines/build-nuomi-pack.sh      # -> vendor/engines/nuomi/0.0.1（上游源码 + ml-flito/pixi 运行时）
 # 选项：--version VER | --out DIR | --force | --min-macos VER
 #       --from-wheel（omlx）/ --from-tarball（splash）回退预编译产物
 ```
+
+NUOMI 是独立引擎仓库 `imi4u36d/nuomi`，走的也是上游 GitHub tag + pack 集成方式：
+
+```bash
+scripts/engines/build-nuomi-pack.sh --version 0.0.1 --out vendor/engines
+# -> vendor/engines/nuomi/0.0.1/{manifest.json,bin/{nuomi,pixi},server/,
+#                                vendor/ml-flito/,models/}
+```
+
+构建脚本下载上游 tag 源码，运行其 `scripts/setup.sh` 准备 `apple/ml-flito` 与
+pixi `infer` 环境（不含模型权重），再把运行时、pixi 启动器与 manifest 一起装进
+自包含 pack。manifest 使用统一的 `{port}` / `{models}` / `{model}` 模板变量，
+模型放在 MIMI 的 `models/nuomi/<id>/`（`flito_1step` 等），不随 pack 分发；
+它已加入 `pack-refresh.yml` 的自动刷新矩阵（`plan-pack-builds.py` 的 `nuomi` 项）。
 
 omlx、mtplx、splash 默认从上游 tag 下载源码，在本机按 `--min-macos` 编译；
 `--min-macos` 缺省取构建机主版本（例如 macOS 27.2 → 27.0）。mlx-serve 使用上游

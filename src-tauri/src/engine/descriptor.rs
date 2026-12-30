@@ -82,10 +82,35 @@ impl EngineDescriptor {
     pub fn requires_model(&self) -> bool {
         self.model_layout != ModelLayout::Flat
             || matches!(self.adapter, Adapter::Splash | Adapter::Mtplx)
+            || self
+                .capabilities
+                .iter()
+                .any(|capability| capability == "3d")
     }
 
     pub fn is_hot(&self) -> bool {
         self.switch_mode == SwitchMode::Hot
+    }
+
+    /// Only conversation engines can become the active/default engine and be
+    /// auto-started with the app. Helper-only engines such as NUOMI (`3d`)
+    /// start on demand when their capability is invoked.
+    pub fn supports_chat(&self) -> bool {
+        self.capabilities
+            .iter()
+            .any(|capability| capability == "chat")
+    }
+}
+
+pub fn ensure_chat_capable(id: &str) -> Result<(), String> {
+    let engine = descriptor(id);
+    if engine.supports_chat() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} 不是对话引擎，不能设为默认或随应用启动",
+            engine.display_name
+        ))
     }
 }
 
@@ -238,11 +263,29 @@ pub fn catalog() -> Vec<EngineDescriptor> {
             license: Some("MIT".into()),
             upstream_repository: Some("ddalcu/mlx-serve".into()),
         },
+        EngineDescriptor {
+            id: "nuomi".into(),
+            display_name: "NUOMI".into(),
+            summary: "独立图像到 3D 生成引擎（基于 FLiTo），对话里按需调用。".into(),
+            accent: "#A855F7".into(),
+            adapter: Adapter::Standard,
+            default_port: 8500,
+            min_macos: "14.0".into(),
+            port_range_size: 20,
+            // Loading the FLiTo model and warming it up takes a while on first use.
+            startup_timeout: 1800.0,
+            switch_mode: SwitchMode::Restart,
+            capabilities: caps(&["3d"]),
+            model_layout: ModelLayout::Flat,
+            model_control: None,
+            license: None,
+            upstream_repository: Some("imi4u36d/nuomi".into()),
+        },
     ]
 }
 
 pub fn catalog_ids() -> Vec<&'static str> {
-    vec!["splash", "omlx", "mtplx", "mlx-serve"]
+    vec!["splash", "omlx", "mtplx", "mlx-serve", "nuomi"]
 }
 
 pub fn descriptor(id: &str) -> EngineDescriptor {
@@ -266,4 +309,24 @@ pub fn descriptor(id: &str) -> EngineDescriptor {
             license: None,
             upstream_repository: None,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nuomi_is_the_only_helper_only_engine() {
+        for engine in catalog() {
+            assert_eq!(
+                engine.supports_chat(),
+                engine.id != "nuomi",
+                "{} chat capability mismatch",
+                engine.id
+            );
+        }
+        assert!(ensure_chat_capable("splash").is_ok());
+        assert!(ensure_chat_capable("nuomi").is_err());
+        assert!(descriptor("nuomi").requires_model());
+    }
 }

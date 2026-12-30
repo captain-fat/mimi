@@ -8,6 +8,7 @@ import { motion } from "motion/react";
 import { AppMark } from "../components/Brand";
 import { PoweredByCard } from "../components/PoweredByCard";
 import { UpdateCard } from "../components/UpdateCard";
+import { isChatEngine } from "../lib/capabilities";
 import {
   AccentPicker,
   Button,
@@ -197,7 +198,7 @@ export function SettingsPage() {
   };
 
   if (!settings || !draft || !gateway || !hardware) return null;
-  const engines = enginesAll.filter((engine) => engine.installed);
+  const engines = enginesAll.filter((engine) => engine.installed && isChatEngine(engine));
   const gatewayBase =
     gateway.baseUrl || `http://127.0.0.1:${settings.gatewayPort}/v1`;
 

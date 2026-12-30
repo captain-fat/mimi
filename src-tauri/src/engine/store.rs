@@ -346,6 +346,28 @@ impl EngineConfigStore {
         self.save()
     }
 
+    /// Drop persisted `active` / `default` entries that point at a helper-only
+    /// engine (older builds let starting NUOMI overwrite them). Chat engines
+    /// are left untouched; returns whether the file changed.
+    pub fn repair_active_default(
+        &mut self,
+        is_chat: impl Fn(&str) -> bool,
+    ) -> Result<bool, String> {
+        let bad_active = self.active_id().is_some_and(|id| !is_chat(&id));
+        let bad_default = self.default_id().is_some_and(|id| !is_chat(&id));
+        if !bad_active && !bad_default {
+            return Ok(false);
+        }
+        if bad_active {
+            self.entries.remove("active");
+        }
+        if bad_default {
+            self.entries.remove("default");
+        }
+        self.save()?;
+        Ok(true)
+    }
+
     /// Reserved entry holding the model aliases: model id -> alias. It is not an
     /// engine — `config` handed this key decodes to defaults, and nothing reads
     /// it as an engine configuration. Aliases live here rather than in a
@@ -651,6 +673,31 @@ mod tests {
         reloaded.set_model_alias("incoai/Splash-27B", None).unwrap();
         let emptied = EngineConfigStore::load(&paths);
         assert!(emptied.model_aliases().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn helper_only_engine_cannot_stay_active_or_default() {
+        let root = std::env::temp_dir().join("mimi-engine-active-repair-test");
+        let _ = std::fs::remove_dir_all(&root);
+        let paths = Paths {
+            home: root.clone(),
+            support: root.clone(),
+            logs: root.join("logs"),
+        };
+        let mut store = EngineConfigStore::load(&paths);
+        store.set_active("nuomi").unwrap();
+        assert!(store.repair_active_default(|id| id != "nuomi").unwrap());
+        assert_eq!(store.active_id(), None);
+        assert_eq!(store.default_id(), None);
+        let reloaded = EngineConfigStore::load(&paths);
+        assert_eq!(reloaded.active_id(), None);
+        assert_eq!(reloaded.default_id(), None);
+
+        store.set_active("splash").unwrap();
+        assert!(!store.repair_active_default(|id| id != "nuomi").unwrap());
+        assert_eq!(store.active_id().as_deref(), Some("splash"));
+        assert_eq!(store.default_id().as_deref(), Some("splash"));
         let _ = std::fs::remove_dir_all(&root);
     }
 

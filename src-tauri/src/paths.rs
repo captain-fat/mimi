@@ -124,6 +124,11 @@ impl Paths {
         self.support.join("pasted-images")
     }
 
+    /// GLB meshes produced by the FLiTo `generate_3d` tool.
+    pub fn models3d_dir(&self) -> PathBuf {
+        self.support.join("models3d")
+    }
+
     /// 拖入输入框的文本/代码文件：webview 拿不到路径，正文先落盘到这里，
     /// 发送时再按路径读取内联进消息。
     pub fn pasted_files_dir(&self) -> PathBuf {

@@ -86,6 +86,9 @@ pub struct ChatMessage {
     pub speech_paths: Vec<String>,
     pub speech_path: Option<String>,
     pub speech_note: Option<String>,
+    /// GLB meshes produced by `generate_3d` during this turn.
+    pub model3d_paths: Vec<String>,
+    pub model3d_note: Option<String>,
 }
 
 impl ChatMessage {
@@ -180,7 +183,14 @@ struct ChatState {
 }
 
 /// Folders whose files a message points at by absolute path.
-const MEDIA_DIRS: [&str; 5] = ["images", "videos", "audio", "pasted-images", "pasted-files"];
+const MEDIA_DIRS: [&str; 6] = [
+    "images",
+    "videos",
+    "audio",
+    "models3d",
+    "pasted-images",
+    "pasted-files",
+];
 
 /// Generated media is stored absolute. When the support directory is renamed
 /// (flashCat → MIMI) or the home directory moves, history keeps the old root,
@@ -219,6 +229,9 @@ fn rebase_message_media(message: &mut ChatMessage, support: &Path) {
         rebase_media_path(path, support);
     }
     for path in &mut message.speech_paths {
+        rebase_media_path(path, support);
+    }
+    for path in &mut message.model3d_paths {
         rebase_media_path(path, support);
     }
     for path in [
@@ -899,6 +912,9 @@ pub struct StreamOutcome {
     /// True when the reply already played through the native player while it
     /// was streamed; the caller must not autoplay the first WAV again.
     pub speech_played: bool,
+    /// GLB meshes produced by `generate_3d` during this turn.
+    pub model3d_paths: Vec<String>,
+    pub model3d_note: Option<String>,
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub cached_tokens: u64,
@@ -1124,6 +1140,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         &image_models,
         default_image.as_ref().map(|row| row.id.as_str()),
     );
+    // 3D generation is the same app-level pattern: FLiTo runs on its own
+    // helper runtime, so every chat model gets `generate_3d` when installed.
+    let model3d_tool = crate::threed::tool_definition(state);
     // Speech is the same app-level pattern: a separate MLX-Serve helper keeps
     // the chat weights resident, and every chat model can ask to speak. While
     // the conversation's voice switch is on the final answer is synthesized
@@ -1201,6 +1220,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
     let mut generated_speech: Vec<String> = Vec::new();
     let mut speech_note: Option<String> = None;
     let mut speech_text: Option<String> = None;
+    let mut generated_models3d: Vec<String> = Vec::new();
+    let mut model3d_note: Option<String> = None;
     // Same budget as the native app: a turn can draw eight images even when
     // the model keeps asking for one more.
     let mut image_allowance = 8usize;
@@ -1220,6 +1241,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         if let Some(tool) = &speech_tool {
             tool_definitions.push(tool.clone());
         }
+        if let Some(tool) = &model3d_tool {
+            tool_definitions.push(tool.clone());
+        }
         let tools_enabled = !tool_definitions.is_empty();
         let mut blocks = vec![
             current_time_context(),
@@ -1230,6 +1254,9 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         }
         if speech_tool.is_some() {
             blocks.push(crate::tts::guidance(&speech_models, tool_capable));
+        }
+        if model3d_tool.is_some() {
+            blocks.push(crate::threed::guidance(tool_capable));
         }
         blocks.push(crate::app_skill::guidance(tool_capable));
         if request.voice_replies {
@@ -1605,9 +1632,18 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
                     speech_text = Some(text);
                 }
             }
+            if !outcome.models3d.is_empty() {
+                generated_models3d.extend(outcome.models3d.iter().cloned());
+                if let Some(note) = outcome.model3d_note.clone() {
+                    model3d_note = Some(note);
+                }
+            }
             // Helper calls ran on their own runtime; the foreground engine was
             // never swapped, so only the phase line needs clearing.
-            if call.name == crate::images::TOOL_NAME || call.name == crate::tts::TOOL_NAME {
+            if call.name == crate::images::TOOL_NAME
+                || call.name == crate::tts::TOOL_NAME
+                || call.name == crate::threed::TOOL_NAME
+            {
                 state.emit(
                     "chat://phase",
                     json!({"threadId": request.thread_id, "turnId": request.turn_id, "phase": ""}),
@@ -1713,6 +1749,8 @@ pub async fn run_turn(request: StreamRequest<'_>) -> Result<StreamOutcome, Strin
         speech_note,
         speech_text,
         speech_played,
+        model3d_paths: generated_models3d,
+        model3d_note,
         prompt_tokens: usage.prompt_tokens,
         completion_tokens: usage.completion_tokens,
         cached_tokens: usage.cached_tokens,
@@ -1735,6 +1773,9 @@ struct CallOutcome {
     speech: Vec<String>,
     speech_note: Option<String>,
     speech_text: Option<String>,
+    /// GLB meshes this call produced, plus their caption.
+    models3d: Vec<String>,
+    model3d_note: Option<String>,
 }
 
 impl CallOutcome {
@@ -1748,6 +1789,8 @@ impl CallOutcome {
             speech: Vec::new(),
             speech_note: None,
             speech_text: None,
+            models3d: Vec::new(),
+            model3d_note: None,
         }
     }
 }
@@ -1798,6 +1841,8 @@ async fn execute_call(
                     speech: Vec::new(),
                     speech_note: None,
                     speech_text: None,
+                    models3d: Vec::new(),
+                    model3d_note: None,
                 }
             }
             Err(error) => CallOutcome::text(format!("画图失败：{error}")),
@@ -1838,8 +1883,30 @@ async fn execute_call(
                 speech: generated.paths,
                 speech_note: Some(generated.note),
                 speech_text: Some(generated.text),
+                models3d: Vec::new(),
+                model3d_note: None,
             },
             Err(error) => CallOutcome::text(format!("语音生成失败：{error}")),
+        };
+    }
+    if call.name == crate::threed::TOOL_NAME {
+        // 3D generation works without a workspace: the FLiTo runtime is global
+        // and the input is the turn's attached image (or an earlier generated
+        // image path handed back by generate_images).
+        let args: Value = serde_json::from_str(&call.arguments).unwrap_or(Value::Null);
+        return match crate::threed::run_tool(state, &args, turn_images, thread_id, turn_id, cancel)
+            .await
+        {
+            Ok(generated) => CallOutcome {
+                content: format!(
+                    "已生成 3D 模型（{}）：{}。文件已自动附在你的回复里，不要重复调用。",
+                    generated.note, generated.path
+                ),
+                models3d: vec![generated.path],
+                model3d_note: Some(generated.note),
+                ..CallOutcome::text(String::new())
+            },
+            Err(error) => CallOutcome::text(format!("3D 生成失败：{error}")),
         };
     }
     if call.name == crate::app_skill::TOOL_NAME {
@@ -2217,6 +2284,8 @@ impl Default for StreamOutcome {
             speech_note: None,
             speech_text: None,
             speech_played: false,
+            model3d_paths: Vec::new(),
+            model3d_note: None,
             prompt_tokens: 0,
             completion_tokens: 0,
             cached_tokens: 0,

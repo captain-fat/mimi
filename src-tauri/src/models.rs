@@ -292,6 +292,18 @@ pub fn model_capabilities(path: &Path, name: &str) -> Vec<String> {
     let index = std::fs::read_to_string(directory.join("model_index.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    // NUOMI model bundles declare their checkpoint/voxel decoder in model.json;
+    // they are 3D models, not chat weights.
+    if let Some(model) = std::fs::read_to_string(directory.join("model.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+    {
+        if model.get("schemaVersion").is_some()
+            && (model.get("checkpoint").is_some() || model.get("voxel_decoder").is_some())
+        {
+            return vec!["3d".into()];
+        }
+    }
     let config = std::fs::read_to_string(directory.join("config.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
@@ -2075,6 +2087,20 @@ mod tests {
                 .map(String::as_str),
             Some("speech")
         );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn nuomi_model_bundle_is_3d() {
+        let root = std::env::temp_dir().join(format!("flashcat-nuomi-{}", uuid::Uuid::new_v4()));
+        let model = root.join("flito_1step");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(
+            model.join("model.json"),
+            br#"{"schemaVersion":1,"id":"flito_1step","checkpoint":"flito_1step.ckpt","voxel_decoder":"lito_new_ft_voxel.ckpt"}"#,
+        )
+        .unwrap();
+        assert_eq!(model_capabilities(&model, "flito_1step"), vec!["3d"]);
         let _ = std::fs::remove_dir_all(root);
     }
 

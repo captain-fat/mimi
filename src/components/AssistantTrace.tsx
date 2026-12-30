@@ -38,6 +38,7 @@ interface TraceToolItem {
 const ERROR_PREFIXES = [
   "画图失败：",
   "语音生成失败：",
+  "3D 生成失败：",
   "app_control 调用失败：",
   "没有名为 ",
   "用户拒绝",
@@ -119,6 +120,23 @@ function describeTool(
       runningLabel: t("chat.toolGenerateImagesRunning"),
       summary,
       signature: "generate_images",
+      parsedArgs,
+    };
+  }
+
+  if (name === "generate_3d") {
+    const image =
+      typeof parsedArgs?.image === "string" && parsedArgs.image.trim()
+        ? clipText(parsedArgs.image.split("/").pop() ?? parsedArgs.image, 40)
+        : typeof parsedArgs?.imageIndex === "number"
+          ? t("chat.toolImageAttachment", { index: parsedArgs.imageIndex + 1 })
+          : null;
+    return {
+      icon: "layers",
+      label: t("chat.toolGenerate3d"),
+      runningLabel: t("chat.toolGenerate3dRunning"),
+      summary: image,
+      signature: "generate_3d",
       parsedArgs,
     };
   }

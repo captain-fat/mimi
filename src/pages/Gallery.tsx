@@ -176,8 +176,10 @@ export function GalleryPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar
-        left={
+      <div className="mx-auto w-full max-w-[1120px] shrink-0 px-1 pt-0.5">
+        <Toolbar
+          className="surface-card rounded-card"
+          left={
           <Segmented
             size="sm"
             value={tab}
@@ -265,7 +267,8 @@ export function GalleryPage() {
             )}
           </AnimatePresence>
         }
-      />
+        />
+      </div>
 
       <div
         ref={setScrollRoot}

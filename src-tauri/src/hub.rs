@@ -614,6 +614,81 @@ pub(crate) fn variant_tags(names: &[String]) -> Vec<String> {
     }
 }
 
+/// Ordered by what NUOMI should pick by default, best quality per download
+/// size first. Upstream's `flito_*_stage1` and `flito_teacher_meanflow` are
+/// training artifacts, not models the demo's release menu exposes.
+const ML_FLITO_SPECS: &[(&str, &str)] = &[
+    ("flito_4step_dmdinit", "FLiTo 4-step · DMD（推荐）"),
+    ("flito_4step_mfinit", "FLiTo 4-step · MF"),
+    (
+        "flito_teacher_fm",
+        "LiTo flow-matching teacher（最高质量，较慢）",
+    ),
+    ("flito_1step", "FLiTo 1-step（最快）"),
+];
+
+const ML_FLITO_TOKENIZER: &str = "lito_new_ft_voxel.ckpt";
+
+/// A ml-flito repository ships several generator checkpoints plus a shared
+/// voxel decoder/tokenizer. The generic fallback would download every `.ckpt`
+/// (33.5 GB for `apple/FLiTo`), so NUOMI picks one generator and only the
+/// tokenizer it needs.
+pub(crate) fn is_ml_flito_files(files: &[HubFile]) -> bool {
+    files.iter().any(|file| file.name == ML_FLITO_TOKENIZER)
+        && ML_FLITO_SPECS
+            .iter()
+            .any(|(id, _)| files.iter().any(|file| file.name == format!("{id}.ckpt")))
+}
+
+pub(crate) fn is_ml_flito_spec(id: &str) -> bool {
+    ML_FLITO_SPECS.iter().any(|(name, _)| *name == id)
+}
+
+pub(crate) fn ml_flito_variants(files: &[HubFile]) -> Vec<HubVariant> {
+    let tokenizer = files
+        .iter()
+        .find(|file| file.name == ML_FLITO_TOKENIZER)
+        .map(|file| file.bytes)
+        .unwrap_or(0);
+    ML_FLITO_SPECS
+        .iter()
+        .filter_map(|(id, label)| {
+            let checkpoint = files
+                .iter()
+                .find(|file| file.name == format!("{id}.ckpt"))?;
+            Some(HubVariant {
+                id: (*id).to_string(),
+                label: (*label).to_string(),
+                bytes: checkpoint.bytes.saturating_add(tokenizer),
+                parts: 1,
+                missing_parts: 0,
+            })
+        })
+        .collect()
+}
+
+pub(crate) fn ml_flito_files(files: &[HubFile], variant: &str) -> Result<Vec<HubFile>, String> {
+    if !is_ml_flito_spec(variant) {
+        return Err(format!("未知 FLiTo 模型规格：{variant}"));
+    }
+    let checkpoint = files
+        .iter()
+        .find(|file| file.name == format!("{variant}.ckpt"))
+        .ok_or_else(|| format!("仓库里没有 {variant}.ckpt"))?;
+    let tokenizer = files
+        .iter()
+        .find(|file| file.name == ML_FLITO_TOKENIZER)
+        .ok_or_else(|| format!("仓库里没有 {ML_FLITO_TOKENIZER}"))?;
+    Ok(vec![checkpoint.clone(), tokenizer.clone()])
+}
+
+pub(crate) fn ml_flito_label(id: &str) -> Option<&'static str> {
+    ML_FLITO_SPECS
+        .iter()
+        .find(|(name, _)| *name == id)
+        .map(|(_, label)| *label)
+}
+
 fn gguf_variants(files: &[HubFile]) -> (Vec<HubVariant>, Vec<HubCompanion>) {
     let targets = gguf_targets(files);
     let names: Vec<String> = targets.iter().map(|target| target.name.clone()).collect();
@@ -741,7 +816,12 @@ pub async fn repo(state: &Arc<AppState>, repo: &str, source: &str) -> HubRepo {
     let kind = repository_kind(&raw.tags, &raw.id);
     // Draft heads are not launch targets, but a GGUF head still has quantized
     // builds the user must pick before MIMI downloads it.
-    let (variants, companions) = gguf_variants(&files);
+    let ml_flito = is_ml_flito_files(&files);
+    let (variants, companions) = if ml_flito {
+        (ml_flito_variants(&files), Vec::new())
+    } else {
+        gguf_variants(&files)
+    };
     let has_gguf = files
         .iter()
         .any(|file| file.name.to_ascii_lowercase().ends_with(".gguf") && !is_projector(&file.name));
@@ -753,6 +833,8 @@ pub async fn repo(state: &Arc<AppState>, repo: &str, source: &str) -> HubRepo {
     let size = files.iter().map(|file| file.bytes).sum();
     let suggested_engines = if kind == "draft" {
         vec!["splash".into()]
+    } else if ml_flito {
+        vec!["nuomi".into()]
     } else {
         match format.as_str() {
             "gguf" => vec!["splash".into(), "mlx-serve".into()],
@@ -1184,7 +1266,12 @@ async fn model_scope_repo(client: &reqwest::Client, endpoint: &str, repo: &str) 
     }
     let library = model_scope_library(&tags);
     let kind = repository_kind(&tags, &id);
-    let (variants, companions) = gguf_variants(&files);
+    let ml_flito = is_ml_flito_files(&files);
+    let (variants, companions) = if ml_flito {
+        (ml_flito_variants(&files), Vec::new())
+    } else {
+        gguf_variants(&files)
+    };
     let has_gguf = files
         .iter()
         .any(|file| file.name.to_ascii_lowercase().ends_with(".gguf") && !is_projector(&file.name));
@@ -1196,6 +1283,8 @@ async fn model_scope_repo(client: &reqwest::Client, endpoint: &str, repo: &str) 
     let size = files.iter().map(|file| file.bytes).sum();
     let suggested_engines = if kind == "draft" {
         vec!["splash".into()]
+    } else if ml_flito {
+        vec!["nuomi".into()]
     } else {
         match format.as_str() {
             "gguf" => vec!["splash".into(), "mlx-serve".into()],
@@ -1601,6 +1690,30 @@ Connection: close
         assert_eq!(variants[0].id, "model");
         assert_eq!(variants[0].bytes, 90);
         assert!(companions.is_empty());
+    }
+
+    #[test]
+    fn ml_flito_variants_pick_one_generator_and_tokenizer() {
+        let files = vec![
+            file("flito_4step_dmdinit.ckpt", 3600),
+            file("flito_4step_dmdinit_stage1.ckpt", 8600),
+            file("flito_1step.ckpt", 4000),
+            file("lito_new_ft_voxel.ckpt", 1000),
+            file("lito_new.ckpt", 1000),
+        ];
+        assert!(is_ml_flito_files(&files));
+        let variants = ml_flito_variants(&files);
+        let ids: Vec<&str> = variants.iter().map(|variant| variant.id.as_str()).collect();
+        assert_eq!(ids, ["flito_4step_dmdinit", "flito_1step"]);
+        assert_eq!(variants[0].bytes, 4600);
+        let selected = ml_flito_files(&files, "flito_1step").unwrap();
+        assert_eq!(selected.len(), 2);
+        assert!(selected.iter().any(|file| file.name == "flito_1step.ckpt"));
+        assert!(selected
+            .iter()
+            .any(|file| file.name == "lito_new_ft_voxel.ckpt"));
+        assert!(!selected.iter().any(|file| file.name == "lito_new.ckpt"));
+        assert!(ml_flito_files(&files, "flito_missing").is_err());
     }
 
     #[test]

@@ -199,8 +199,13 @@ export function HubSheet({
         local?.engine && compatible.some((engine) => engine.id === local.engine)
           ? local.engine
           : null;
+      const nuomiRepo =
+        repo.suggestedEngines.length === 1 && repo.suggestedEngines[0] === "nuomi";
       setTargetEngine(localEngine ?? suggested ?? fallback ?? compatible[0]?.id ?? "");
-      if (localInstalls.some((row) => row.shared)) {
+      if (nuomiRepo) {
+        setSharedMode(false);
+        setSharedTargets([]);
+      } else if (localInstalls.some((row) => row.shared)) {
         setSharedMode(true);
         let targets = first ? [first] : [];
         try {
@@ -259,6 +264,9 @@ export function HubSheet({
 
   const installedRepo = installs.length > 0;
   const isDraft = selectedRepo?.kind === "draft";
+  const nuomiRepo =
+    selectedRepo?.suggestedEngines.length === 1 &&
+    selectedRepo.suggestedEngines[0] === "nuomi";
   const selectedVariant = selectedRepo?.variants.find((row) => row.id === variant);
   const companionBytes =
     selectedRepo?.companions.reduce((total, group) => {
@@ -392,18 +400,21 @@ export function HubSheet({
   };
 
   const candidateEngines: EngineView[] = selectedRepo
-    ? (
-        installed.filter(
-          (engine) =>
-            selectedRepo.suggestedEngines.length === 0 ||
-            selectedRepo.suggestedEngines.includes(engine.id),
-        ).length > 0
-          ? installed.filter(
+    ? (nuomiRepo
+        ? installed.filter((engine) => engine.id === "nuomi")
+        : (
+            installed.filter(
               (engine) =>
                 selectedRepo.suggestedEngines.length === 0 ||
                 selectedRepo.suggestedEngines.includes(engine.id),
-            )
-          : installed
+            ).length > 0
+              ? installed.filter(
+                  (engine) =>
+                    selectedRepo.suggestedEngines.length === 0 ||
+                    selectedRepo.suggestedEngines.includes(engine.id),
+                )
+              : installed
+          )
       ).filter(
         (engine) =>
           source !== "modelScope" || sharedMode || engine.id !== "splash",
@@ -499,11 +510,20 @@ export function HubSheet({
           {selectedRepo.requiresVariant ? (
             <div>
               <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-ink">{t("models.selectQuant")}</span>
+                <span className="text-[11px] font-semibold text-ink">
+                  {nuomiRepo ? t("models.selectSpec") : t("models.selectQuant")}
+                </span>
                 <span className="text-[9.5px] text-ink3">
-                  {t("models.quantCount", { count: selectedRepo.variants.length })}
+                  {nuomiRepo
+                    ? t("models.specCount", { count: selectedRepo.variants.length })
+                    : t("models.quantCount", { count: selectedRepo.variants.length })}
                 </span>
               </div>
+              {nuomiRepo ? (
+                <p className="mb-1.5 text-[10px] leading-4 text-ink3">
+                  {t("models.nuomiVariantNote")}
+                </p>
+              ) : null}
               <div className="max-h-[220px] space-y-1 overflow-y-auto overflow-x-hidden pr-1">
                 {selectedRepo.variants.map((row) => (
                   <button
@@ -536,7 +556,12 @@ export function HubSheet({
                     >
                       <CheckMark show={variant === row.id} size={8} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink">
+                    <span
+                      className={cx(
+                        "min-w-0 flex-1 truncate text-[11px] text-ink",
+                        !nuomiRepo && "font-mono",
+                      )}
+                    >
                       {row.label}
                     </span>
                     {row.parts > 1 || row.missingParts > 0 ? (
@@ -649,6 +674,7 @@ export function HubSheet({
 
           {!isDraft ? (
             <>
+              {nuomiRepo ? null : (
               <div className="rounded-[10px] border border-line bg-well/30 px-3 py-2.5">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -669,6 +695,7 @@ export function HubSheet({
                   />
                 </div>
               </div>
+              )}
 
               <div>
                 <AnimatePresence mode="wait" initial={false}>

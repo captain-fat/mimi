@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { copyText, toast } from "midou-ui";
 
 import { api, errorMessage, on, type FullscreenMode } from "./lib/api";
-import { IMAGE_SLOT_SUFFIX, isImageModel } from "./lib/capabilities";
+import { IMAGE_SLOT_SUFFIX, isChatEngine, isImageModel } from "./lib/capabilities";
 import { hasToolMarkupHint, shortModel } from "./lib/format";
 import i18n from "./i18n";
 import { emaStep, type StabilizedRate } from "./lib/overviewMetrics";
@@ -1057,8 +1057,13 @@ export const useApp = create<AppStore>((set, get) => ({
 
     try {
       const snapshot = await api.bootstrap();
+      const preferred = [snapshot.activeEngine, snapshot.defaultEngine].find(
+        (id): id is string =>
+          Boolean(id) && isChatEngine(engineById(snapshot, id ?? "")),
+      );
       const active =
-        snapshot.activeEngine ??
+        preferred ??
+        snapshot.engines.find((engine) => engine.installed && isChatEngine(engine))?.id ??
         snapshot.engines.find((engine) => engine.installed)?.id ??
         snapshot.engines[0]?.id ??
         null;
@@ -1090,9 +1095,14 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       const snapshot = await api.refresh();
       const { selectedEngine, selectedModel, activeWorkspaceId } = get();
+      const selected = engineById(snapshot, selectedEngine ?? "");
+      const active = engineById(snapshot, snapshot.activeEngine ?? "");
       const engine =
-        engineById(snapshot, selectedEngine ?? "") ??
-        engineById(snapshot, snapshot.activeEngine ?? "") ??
+        (isChatEngine(selected) ? selected : null) ??
+        (isChatEngine(active) ? active : null) ??
+        snapshot.engines.find((row) => row.installed && isChatEngine(row)) ??
+        selected ??
+        active ??
         snapshot.engines.find((row) => row.installed);
       const model =
         (engine?.models.some(

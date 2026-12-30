@@ -423,6 +423,8 @@ export interface ChatMessage {
   speechPaths: string[];
   speechPath: string | null;
   speechNote: string | null;
+  model3dPaths: string[];
+  model3dNote: string | null;
 }
 
 export interface ChatThread {

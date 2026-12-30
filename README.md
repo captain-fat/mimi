@@ -18,7 +18,8 @@
 
 ### 引擎
 
-- Splash、oMLX、MTPLX、MLX-Serve 四个运行时平级共存，应用内安装与更新，端口自动分配。
+- Splash、oMLX、MTPLX、MLX-Serve 四个对话运行时与 NUOMI（基于 FLiTo 的图像到 3D 引擎）平级共存，应用内安装与更新，端口自动分配。
+- 对话里的 `generate_3d` 把用户附带的图片交给 NUOMI，生成可在 Blender 等软件打开的 `.glb` 网格；回复里的模型卡片支持直接 360° 旋转预览，默认视角与输入图片正面一致。
 - pack 走在线索引（GitHub `packs` release），下载后校验 sha256 再解包；运行时更新不触发应用发版。
 - 与 GitHub 上游版本对照，预发布版本会被识别。
 
@@ -172,5 +173,6 @@ make test     # 前端类型检查 + Rust 单元测试
 [Splash](https://github.com/incoai/splash)、
 [oMLX](https://github.com/jundot/omlx)、
 [MTPLX](https://github.com/youssofal/mtplx)、
-[MLX-Serve](https://github.com/ddalcu/mlx-serve)。
+[MLX-Serve](https://github.com/ddalcu/mlx-serve)、
+[FLiTo](https://github.com/apple-aiml-research/ml-flito)。
 模型版权归各自发布者所有。

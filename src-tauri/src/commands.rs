@@ -213,6 +213,9 @@ pub fn update_engine_config(
     tuning: Option<Tuning>,
     make_default: Option<bool>,
 ) -> Result<EngineView, String> {
+    if auto_start == Some(true) || make_default == Some(true) {
+        crate::engine::descriptor::ensure_chat_capable(&engine)?;
+    }
     state.update_engine_config(&engine, |entry| {
         if let Some(enabled) = enabled {
             entry.enabled = enabled;
@@ -299,6 +302,7 @@ pub fn stop_speech(state: Shared<'_>) -> bool {
 
 #[tauri::command]
 pub fn set_default_engine(state: Shared<'_>, engine: String) -> Result<(), String> {
+    crate::engine::descriptor::ensure_chat_capable(&engine)?;
     state.config.write().set_default(&engine)
 }
 
@@ -885,6 +889,13 @@ pub async fn send_chat_impl(
                         .or_else(|| Some("generate_images 工具生成".into()));
                     message.image_seed = outcome.image_seed;
                     message.image_model = outcome.image_model.clone();
+                }
+                if !outcome.model3d_paths.is_empty() {
+                    message.model3d_paths = outcome.model3d_paths.clone();
+                    message.model3d_note = outcome
+                        .model3d_note
+                        .clone()
+                        .or_else(|| Some("generate_3d 工具生成".into()));
                 }
                 if !outcome.speech_paths.is_empty() {
                     message.speech_paths = outcome.speech_paths.clone();

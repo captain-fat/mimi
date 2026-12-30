@@ -370,7 +370,7 @@ fn write_pid_record(paths: &crate::paths::Paths, slot: &str, record: &PidRecord)
 
 /// Background helper instances share an engine's pack but must not share its
 /// process. The slot is also the key for logs, pid files and cached ports.
-const AUXILIARY_SUFFIXES: &[&str] = &["#image", "#tts"];
+const AUXILIARY_SUFFIXES: &[&str] = &["#image", "#tts", "#3d"];
 
 /// The drawing helper. Kept as a named function because image callers and the
 /// engine card predate the second helper slot.
@@ -384,9 +384,20 @@ pub fn tts_slot(engine: &str) -> String {
     format!("{engine}#tts")
 }
 
+/// The 3D generation helper (FLiTo). It owns its own process/port so 3D work
+/// never unloads the foreground chat model.
+pub fn model3d_slot(engine: &str) -> String {
+    format!("{engine}#3d")
+}
+
 /// Foreground + every background helper slot for one engine.
 pub fn helper_slots(engine: &str) -> Vec<String> {
-    vec![engine.to_string(), auxiliary_slot(engine), tts_slot(engine)]
+    vec![
+        engine.to_string(),
+        auxiliary_slot(engine),
+        tts_slot(engine),
+        model3d_slot(engine),
+    ]
 }
 
 fn is_auxiliary_slot(slot: &str) -> bool {
@@ -407,6 +418,8 @@ fn engine_of_slot(slot: &str) -> &str {
 fn helper_label(slot: &str) -> &'static str {
     if is_tts_slot(slot) {
         " · 语音能力"
+    } else if slot.ends_with("#3d") {
+        " · 3D 能力"
     } else {
         " · 图像能力"
     }
@@ -504,6 +517,7 @@ impl RuntimeManager {
             let Some(pack) = latest.get(engine) else {
                 continue;
             };
+            let supports_chat = pack.descriptor().supports_chat();
             let Some(owner) = pack_for_process(pid, &installed, &engines_root) else {
                 // The pid now belongs to an unrelated process; keep it and
                 // forget the stale pointer.
@@ -572,7 +586,7 @@ impl RuntimeManager {
                 entry.enabled = true;
                 entry.port = Some(port);
                 let _ = config.set(slot, &entry);
-                if !auxiliary {
+                if !auxiliary && supports_chat {
                     activated = config.set_active(engine).is_ok();
                 }
             }
@@ -694,6 +708,11 @@ impl RuntimeManager {
         self.view(&tts_slot(engine))
     }
 
+    /// The background 3D generation runtime (FLiTo) for an engine, if started.
+    pub fn model3d_view(&self, engine: &str) -> Option<EngineRuntimeView> {
+        self.view(&model3d_slot(engine))
+    }
+
     /// The view worth showing for an engine: a running foreground process
     /// first, then a running image helper, then whichever slot was recorded
     /// last. The speech helper is deliberately excluded: its model is not a
@@ -702,13 +721,16 @@ impl RuntimeManager {
     pub fn preferred_view(&self, engine: &str) -> EngineRuntimeView {
         let foreground = self.view(engine);
         let image = self.auxiliary_view(engine);
+        let model3d = self.model3d_view(engine);
         foreground
             .as_ref()
             .filter(|view| view.is_running())
             .cloned()
             .or_else(|| image.as_ref().filter(|view| view.is_running()).cloned())
+            .or_else(|| model3d.as_ref().filter(|view| view.is_running()).cloned())
             .or(foreground)
             .or(image)
+            .or(model3d)
             .unwrap_or_else(EngineRuntimeView::stopped)
     }
 
@@ -788,6 +810,10 @@ impl RuntimeManager {
                 .unwrap_or(false)
             || self
                 .tts_view(engine)
+                .map(|view| view.is_running())
+                .unwrap_or(false)
+            || self
+                .model3d_view(engine)
                 .map(|view| view.is_running())
                 .unwrap_or(false)
     }
@@ -901,6 +927,20 @@ impl RuntimeManager {
         requested_model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        // Engines without a chat capability (NUOMI) are always helpers: start
+        // them in their `#3d` slot so they never take over the foreground slot
+        // used by chat engines and never leave a second copy behind.
+        if !crate::engine::descriptor::descriptor(id).supports_chat() {
+            // A legacy foreground slot (or an adopted orphan) must not survive
+            // next to the helper we are about to start.
+            if self.view(id).is_some_and(|view| view.is_running()) {
+                self.stop_slot_locked(state, id).await?;
+            }
+            let slot = model3d_slot(id);
+            return self
+                .start_locked(state, id, &slot, requested_model, true)
+                .await;
+        }
         self.start_locked(state, id, id, requested_model, false)
             .await
     }
@@ -930,13 +970,17 @@ impl RuntimeManager {
             ));
         }
 
-        if !auxiliary {
+        if !auxiliary && descriptor.supports_chat() {
             let others: Vec<String> = self
                 .inner
                 .lock()
                 .iter()
                 .filter(|(key, runtime)| {
-                    key.as_str() != slot && !is_auxiliary_slot(key) && runtime.view.is_running()
+                    key.as_str() != slot
+                        && !is_auxiliary_slot(key)
+                        && crate::engine::descriptor::descriptor(engine_of_slot(key))
+                            .supports_chat()
+                        && runtime.view.is_running()
                 })
                 .map(|(key, _)| key.clone())
                 .collect();
@@ -1086,7 +1130,7 @@ impl RuntimeManager {
                     entry.enabled = true;
                     entry.port = Some(port);
                     let _ = config.set(slot, &entry);
-                    if !auxiliary {
+                    if !auxiliary && descriptor.supports_chat() {
                         activated = config.set_active(engine).is_ok();
                     }
                 }
@@ -1266,7 +1310,7 @@ impl RuntimeManager {
         id: &str,
     ) -> Result<(), String> {
         self.stop_slot_locked(state, id).await?;
-        for slot in [auxiliary_slot(id), tts_slot(id)] {
+        for slot in [auxiliary_slot(id), tts_slot(id), model3d_slot(id)] {
             if slot != id {
                 self.stop_slot_locked(state, &slot).await?;
             }
@@ -1350,9 +1394,23 @@ impl RuntimeManager {
         model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        let helper_only = !crate::engine::descriptor::descriptor(id).supports_chat();
+        let fallback = if helper_only {
+            let slot = model3d_slot(id);
+            let configured = state.config.read().config(&slot).last_model.clone();
+            configured.or_else(|| self.preferred_view(id).model)
+        } else {
+            let current = self.view(id).and_then(|view| view.model);
+            current.or_else(|| state.config.read().config(id).last_model.clone())
+        };
         self.stop_engine_locked(state, id).await?;
-        let model = model.or_else(|| state.config.read().config(id).last_model.clone());
-        self.start_locked(state, id, id, model, false).await
+        let model = model.or(fallback);
+        if helper_only {
+            let slot = model3d_slot(id);
+            self.start_locked(state, id, &slot, model, true).await
+        } else {
+            self.start_locked(state, id, id, model, false).await
+        }
     }
 
     /// Switch the weights a running engine serves. Hot engines unload/load in
@@ -1384,6 +1442,45 @@ impl RuntimeManager {
             }
         }
         let slot = auxiliary_slot(engine);
+        self.prepare_model_locked(state, engine, &slot, model).await
+    }
+
+    /// Make sure the FLiTo 3D runtime is up. FLiTo has no model rows: it runs
+    /// the checkpoints inside its pack, so any ready foreground/helper instance
+    /// is reused and otherwise a `#3d` helper starts without touching chat.
+    pub async fn prepare_model3d(
+        self: &Arc<Self>,
+        state: &Arc<AppState>,
+        engine: &str,
+        model: &str,
+    ) -> Result<EngineRuntimeView, String> {
+        let _guard = self.prepare.lock().await;
+        let slots = [engine.to_string(), model3d_slot(engine)];
+        let reusable = slots.iter().find_map(|slot| {
+            self.view(slot).and_then(|view| {
+                (view.is_running() && view.state == "ready" && view.model.as_deref() == Some(model))
+                    .then_some((slot.clone(), view))
+            })
+        });
+        if let Some((keep, view)) = reusable {
+            // Even when one slot matches, stop any stale duplicate left behind
+            // before the helper started sharing the `#3d` slot.
+            for slot in &slots {
+                if slot != &keep && self.view(slot).is_some_and(|other| other.is_running()) {
+                    self.stop_slot_locked(state, slot).await?;
+                }
+            }
+            return Ok(view);
+        }
+        // A foreground instance started with another model would otherwise stay
+        // alive while the helper starts the requested one: two FLiTo processes
+        // each holding a full copy of the weights. Stop every stale slot first.
+        for slot in &slots {
+            if self.view(slot).is_some_and(|view| view.is_running()) {
+                self.stop_slot_locked(state, slot).await?;
+            }
+        }
+        let slot = model3d_slot(engine);
         self.prepare_model_locked(state, engine, &slot, model).await
     }
 
@@ -1534,7 +1631,7 @@ impl RuntimeManager {
                 let mut entry = config.config(slot);
                 entry.last_model = Some(model.to_string());
                 let _ = config.set(slot, &entry);
-                if !auxiliary {
+                if !auxiliary && descriptor.supports_chat() {
                     activated = config.set_active(engine).is_ok();
                 }
             }
@@ -1564,11 +1661,16 @@ impl RuntimeManager {
         model: Option<String>,
     ) -> Result<EngineRuntimeView, String> {
         let _guard = self.prepare.lock().await;
+        crate::engine::descriptor::ensure_chat_capable(id)?;
         let running: Vec<String> = self
             .inner
             .lock()
             .iter()
-            .filter(|(slot, _)| slot.as_str() != id && !is_auxiliary_slot(slot))
+            .filter(|(slot, _)| {
+                slot.as_str() != id
+                    && !is_auxiliary_slot(slot)
+                    && crate::engine::descriptor::descriptor(engine_of_slot(slot)).supports_chat()
+            })
             .filter(|(_, runtime)| runtime.view.is_running())
             .map(|(slot, _)| slot.clone())
             .collect();

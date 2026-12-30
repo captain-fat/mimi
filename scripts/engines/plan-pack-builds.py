@@ -32,6 +32,7 @@ ENGINES = [
     {"id": "omlx", "repo": "jundot/omlx"},
     {"id": "mtplx", "repo": "youssofal/mtplx"},
     {"id": "mlx-serve", "repo": "ddalcu/mlx-serve"},
+    {"id": "nuomi", "repo": "imi4u36d/nuomi"},
 ]
 
 
