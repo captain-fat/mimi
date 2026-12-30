@@ -91,9 +91,12 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
   正式版使用 `https://github.com/imi4u36d/mimi/releases/latest/download/update.json`：
   GitHub 的 `/releases/latest/download/` 路径只指向最新**正式** release（draft 与
   prerelease 不算），不占 GitHub API 限额；客户端还会拒绝 semver 预发布版本。
-  测试版通过 GitHub Releases API 分页读取公开 release，选择最高的 semver 版本，包括
-  stable、dev 和 prerelease，再动态设置 updater endpoint；draft 和 `packs` 等无关
-  release 会被跳过。选中的 release 缺少 `update.json` 时检查失败，不静默安装旧版本。
+  测试版优先读 `https://github.com/imi4u36d/mimi/releases.atom`：与正式版同一 Web 层，
+  不占 GitHub API 限额；feed 按时间倒序只含最近 10 条已发布 release（预发布在内、
+  草稿不在），最高版本总在最新端。按 semver 选择最高版本，包括 stable、dev 和
+  prerelease，再动态设置 updater endpoint；feed 不可用时回退 GitHub Releases API
+  分页读取，draft 和 `packs` 等无关 release 会被跳过。选中的 release 缺少
+  `update.json` 时检查失败，不静默安装旧版本。
   渠道选择保存在本地，启动静默检查与手动检查共用。`notes` 取 CHANGELOG 版本段的 intro 段。
 - **产物开关**：`tauri.conf.json` 的 `bundle.createUpdaterArtifacts: true` 开启更新包
   生成（默认 false）。开启后 `tauri build` 产出 `*.app.tar.gz`，CLI 用私钥签出 `.sig`；
