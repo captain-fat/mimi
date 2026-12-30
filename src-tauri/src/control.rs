@@ -672,7 +672,8 @@ async fn engine_action(
                 .await
                 .map(|_| ())
         }
-        "use" => state.app.config.write().set_active(&id).map(|_| ()),
+        "use" => crate::engine::descriptor::ensure_chat_capable(&id)
+            .and_then(|_| state.app.config.write().set_active(&id).map(|_| ())),
         _ => return error(StatusCode::NOT_FOUND, "not_found", "没有这个动作"),
     };
     match result {

@@ -39,6 +39,7 @@ const sources: LogSource[] = [
   { value: "omlx", label: "oMLX" },
   { value: "mtplx", label: "MTPLX" },
   { value: "mlx-serve", label: "MLX-Serve" },
+  { value: "nuomi", label: "NUOMI" },
   { value: "gateway", labelKey: "logs.sourceGateway" },
   { value: "control", labelKey: "logs.sourceControl" },
   { value: "app", labelKey: "logs.sourceApp" },
@@ -147,6 +148,7 @@ export function LogsPage() {
   return (
     <div className="mx-auto flex h-full w-full max-w-[1120px] min-h-0 flex-col px-1 pb-4 pt-0.5">
       <Toolbar
+        className="surface-card rounded-card"
         left={
           <>
             <Segmented

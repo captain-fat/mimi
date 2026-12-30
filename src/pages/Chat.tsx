@@ -23,6 +23,7 @@ import { AssistantTrace } from "../components/AssistantTrace";
 import { ChatHistorySidebar } from "../components/ChatHistorySidebar";
 import { LocalImage } from "../components/LocalImage";
 import { MarkdownView } from "../components/Markdown";
+import { Model3dViewport } from "../components/Model3dViewport";
 import { ModelThinkingPicker } from "../components/ModelThinkingPicker";
 import {
   AttachmentChip,
@@ -1141,7 +1142,12 @@ const AssistantMessage = memo(function AssistantMessage({
   /// 计时统一交给底部唯一的工作中一行。
   const showStage =
     Boolean(stage) && !content && !reasoning && !(stream?.tools.length ?? 0);
-  const hasMedia = Boolean(message.imagePaths.length || message.imagePath || message.videoPath);
+  const hasMedia = Boolean(
+    message.imagePaths.length ||
+      message.imagePath ||
+      message.videoPath ||
+      message.model3dPaths.length,
+  );
   const hasAboveWorking =
     showTrace || hasMedia || speechChunks.length > 0 || Boolean(content) || Boolean(message.error);
 
@@ -1321,7 +1327,7 @@ function MessageMedia({ message }: { message: ChatMessage }) {
   // A recalled sticker is sent with an "表情包" caption; give it a small
   // bubble and keep the "set as portrait" affordance away from it.
   const sticker = (message.imageNote ?? "").startsWith("表情包");
-  if (!paths.length && !message.videoPath) return null;
+  if (!paths.length && !message.videoPath && !message.model3dPaths.length) return null;
   const open = (path: string) => {
     void api.openPath(path).catch((error) => toast.error(errorMessage(error)));
   };
@@ -1379,6 +1385,45 @@ function MessageMedia({ message }: { message: ChatMessage }) {
                   {index + 1}
                 </span>
               ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {message.model3dPaths.length ? (
+        <div className="space-y-1.5">
+          {message.model3dPaths.map((path) => (
+            <div
+              key={path}
+              className="w-full max-w-[460px] overflow-hidden rounded-[12px] border border-line bg-surface"
+            >
+              <Model3dViewport path={path} className="h-[300px] w-full border-b border-line" />
+              <div className="flex items-center gap-2.5 px-3 py-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-well text-accent">
+                  <Icon name="layers" size={14} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-mono text-[11px] text-ink">
+                    {path.split("/").pop()}
+                  </div>
+                  <div className="truncate text-[10px] text-ink3">
+                    {message.model3dNote ?? t("chat.model3dFile")}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => reveal(path)}
+                  className="shrink-0 text-[10px] text-ink2 hover:text-ink"
+                >
+                  {t("chat.revealInFinder")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => open(path)}
+                  className="shrink-0 text-[10px] text-accent hover:underline"
+                >
+                  {t("chat.openWithDefaultApp")}
+                </button>
+              </div>
             </div>
           ))}
         </div>

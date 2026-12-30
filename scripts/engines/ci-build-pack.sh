@@ -19,12 +19,12 @@ REPO="${GITHUB_REPOSITORY:-imi4u36d/mimi}"
 RELEASE="${PACKS_RELEASE:-packs}"
 
 if [ -z "$ENGINE" ] || [ -z "$VERSION" ]; then
-  echo "usage: $0 <splash|omlx|mtplx|mlx-serve> <version>" >&2
+  echo "usage: $0 <splash|omlx|mtplx|mlx-serve|nuomi> <version>" >&2
   exit 2
 fi
 
 case "$ENGINE" in
-  splash|omlx|mtplx|mlx-serve) ;;
+  splash|omlx|mtplx|mlx-serve|nuomi) ;;
   *) echo "error: unknown engine: $ENGINE" >&2; exit 2 ;;
 esac
 
@@ -85,6 +85,10 @@ case "$ENGINE" in
     else
       "$ROOT/scripts/engines/build-mlx-serve-pack.sh" --version "$VERSION" --force
     fi
+    ;;
+  nuomi)
+    "$ROOT/scripts/engines/build-nuomi-pack.sh" \
+      --version "$VERSION" --force
     ;;
   omlx)
     # mlx 0.32.5 tags its macosx_26_0 wheel but ships binaries with minos

@@ -105,7 +105,11 @@ pub struct AppState {
 impl AppState {
     pub fn new(app: AppHandle, paths: Paths) -> Arc<Self> {
         let settings = SettingsStore::load(&paths);
-        let config = EngineConfigStore::load(&paths);
+        let mut config = EngineConfigStore::load(&paths);
+        // Starting NUOMI used to call set_active and overwrite both entries;
+        // repair old configs so a helper-only engine never drives startup.
+        let _ = config
+            .repair_active_default(|id| crate::engine::descriptor::descriptor(id).supports_chat());
         let mut packs = InstalledPacks::scan(&paths);
         // The retention limit applies before any runtime process exists.
         packs.prune_over_limit(&paths.engines_dir(), &[]);
@@ -255,7 +259,7 @@ impl AppState {
                     configured_port: config_entry.port,
                     tuning: config.tuning(&engine.id),
                     draft_assignments: config_entry.draft_assignments.clone(),
-                    active: active.as_deref() == Some(engine.id.as_str()),
+                    active: engine.supports_chat() && active.as_deref() == Some(engine.id.as_str()),
                     // When only the background helper (image) instance runs,
                     // surface it on the engine card so the user can see the
                     // capability is resident and stop it from one place.
@@ -349,6 +353,9 @@ impl AppState {
         let settings = self.settings.read().value.clone();
         let mut result = Vec::new();
         for id in descriptor::catalog_ids() {
+            if !descriptor::descriptor(id).supports_chat() {
+                continue;
+            }
             if packs.latest(id).is_none() {
                 continue;
             }
@@ -360,11 +367,18 @@ impl AppState {
         if settings.auto_start_engine && result.is_empty() {
             if let Some(id) = config
                 .default_id()
-                .or_else(|| config.active_id())
+                .filter(|id| descriptor::descriptor(id).supports_chat())
+                .or_else(|| {
+                    config
+                        .active_id()
+                        .filter(|id| descriptor::descriptor(id).supports_chat())
+                })
                 .or_else(|| {
                     descriptor::catalog_ids()
                         .into_iter()
-                        .find(|id| packs.latest(id).is_some())
+                        .find(|id| {
+                            descriptor::descriptor(id).supports_chat() && packs.latest(id).is_some()
+                        })
                         .map(str::to_string)
                 })
             {

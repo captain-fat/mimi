@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 wangzhuo
 
-import type { ModelRow } from "./types";
+import type { EngineView, ModelRow } from "./types";
 
 /// Matches `engine::runtime::auxiliary_slot`; helper status events carry this
 /// suffix so a text engine and its image helper can report independently.
@@ -25,4 +25,12 @@ export function isSpeechModel(model: ModelRow | undefined | null): boolean {
       (capability) => capability === "speech" || capability === "audio",
     ),
   );
+}
+
+/// Helper-only engines such as NUOMI serve a tool capability (`3d`) and must
+/// never become the active/default conversation engine or auto-start with MIMI.
+export function isChatEngine(
+  engine: Pick<EngineView, "capabilities"> | undefined | null,
+): boolean {
+  return Boolean(engine?.capabilities.includes("chat"));
 }

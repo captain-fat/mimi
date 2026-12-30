@@ -28,6 +28,7 @@ import {
 import { EngineMark } from "../components/Brand";
 import { FamilyMark } from "../components/FamilyMark";
 import { api, errorMessage, on } from "../lib/api";
+import { isChatEngine } from "../lib/capabilities";
 import { bytes, displayModel, stateLabel } from "../lib/format";
 import type {
   EngineView,
@@ -45,6 +46,7 @@ const CAPABILITY_LABEL_KEYS: Record<string, string> = {
   video: "engines.capabilityVideo",
   speech: "engines.capabilitySpeech",
   audio: "engines.capabilityAudio",
+  "3d": "engines.capability3d",
 };
 
 function runtimeRunning(runtime: EngineView["runtime"]): boolean {
@@ -263,8 +265,10 @@ export function EnginesPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <Toolbar
-        left={
+      <div className="mx-auto w-full max-w-[1120px] shrink-0 px-1 pt-0.5">
+        <Toolbar
+          className="surface-card rounded-card"
+          left={
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink3">
             <span>
               <span className="num">{installed.length}</span> / {engines.length}{" "}
@@ -307,7 +311,8 @@ export function EnginesPage() {
             {t("engines.checkUpdates")}
           </Button>
         }
-      />
+        />
+      </div>
 
       <div className="mx-auto w-full max-w-[1120px] min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-1 pb-10 pt-4">
         <section className="surface-card rounded-card px-5 py-1">
@@ -510,7 +515,9 @@ function EngineRow({
   const runtime = engine.runtime;
   const running = runtimeRunning(runtime);
   const tone = runtimeTone(runtime.state);
-  const defaultIsHere = Boolean(defaultEngine) && defaultEngine === engine.id;
+  const chatEngine = isChatEngine(engine);
+  const defaultIsHere =
+    chatEngine && Boolean(defaultEngine) && defaultEngine === engine.id;
   const detailOpen = expanded && engine.installed;
   const [detailEntered, setDetailEntered] = useState(false);
   // 详情面板高度动画期间需要 overflow:hidden 裁剪内容，但常驻 hidden 会让面板
@@ -519,7 +526,7 @@ function EngineRow({
     if (!detailOpen) setDetailEntered(false);
   }, [detailOpen]);
   const statusText = runtime.auxiliary
-    ? `${t("engines.imageService")} · ${tone.label}`
+    ? `${t(engine.id === "nuomi" ? "engines.model3dService" : "engines.imageService")} · ${tone.label}`
     : tone.label;
   const menuAction = (action: () => void) => () => {
     onToggleMenu();
@@ -528,13 +535,8 @@ function EngineRow({
 
   return (
     <article className={cx("relative border-b border-line last:border-b-0", menuOpen && "z-20")}>
-      <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:gap-4">
-        <EngineMark
-          engine={engine.id}
-          accent={engine.accent}
-          size={38}
-          className="mt-0.5"
-        />
+      <div className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-4">
+        <EngineMark engine={engine.id} accent={engine.accent} size={38} />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-[14.5px] font-semibold tracking-[-0.01em] text-ink">
@@ -614,7 +616,7 @@ function EngineRow({
             </motion.div>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-start">
+        <div className="flex shrink-0 items-center gap-1.5 self-end sm:self-center">
           {engine.installed ? (
             <motion.div
               key="installed-actions"
@@ -676,9 +678,15 @@ function EngineRow({
                   className="absolute right-0 top-[30px] z-30 w-[186px]"
                 >
                   <MenuItem icon="refresh" label={t("engines.restart")} onClick={menuAction(onRestart)} />
-                  <MenuItem icon="spark" label={t("engines.presetMenu")} onClick={menuAction(onPreset)} />
-                  <MenuDivider />
-                  <MenuItem icon="pin" label={t("engines.setDefault")} onClick={menuAction(onSetDefault)} />
+                  {engine.id !== "nuomi" ? (
+                    <MenuItem icon="spark" label={t("engines.presetMenu")} onClick={menuAction(onPreset)} />
+                  ) : null}
+                  {chatEngine ? (
+                    <>
+                      <MenuDivider />
+                      <MenuItem icon="pin" label={t("engines.setDefault")} onClick={menuAction(onSetDefault)} />
+                    </>
+                  ) : null}
                   <MenuItem
                     icon="download"
                     label={t("engines.installOrUpdate")}
@@ -855,13 +863,15 @@ function EngineDetail({
                 <Switch checked={enabled} onChange={setEnabled} label={t("engines.enable")} />
               }
             />
-            <ConfigRow
-              title={t("engines.autoStart")}
-              detail={t("engines.autoStartDetail")}
-              control={
-                <Switch checked={autoStart} onChange={setAutoStart} label={t("engines.autoStart")} />
-              }
-            />
+            {isChatEngine(engine) ? (
+              <ConfigRow
+                title={t("engines.autoStart")}
+                detail={t("engines.autoStartDetail")}
+                control={
+                  <Switch checked={autoStart} onChange={setAutoStart} label={t("engines.autoStart")} />
+                }
+              />
+            ) : null}
             <ConfigRow
               title={t("engines.preferredPort")}
               detail={t("engines.preferredPortDetail", { port: engine.defaultPort })}
@@ -1145,12 +1155,15 @@ function tuningGroups(engine: string): TuningGroup[] {
       ],
     });
   }
+  const cacheRows: TuningRow[] = [];
+  // NUOMI has no disk prefix cache; only its extra launch arguments apply.
+  if (engine !== "nuomi") {
+    cacheRows.push({ key: "prefixCacheDiskGb", titleKey: "engines.prefixCacheDiskGbTitle", detailKey: "engines.prefixCacheDiskGbDetail", type: "number", placeholder: "20" });
+  }
+  cacheRows.push({ key: "extraArguments", titleKey: "engines.extraArgumentsTitle", detailKey: "engines.extraArgumentsDetail", type: "text", placeholder: "--flag value" });
   groups.push({
     titleKey: "engines.tuningCacheTitle",
-    rows: [
-      { key: "prefixCacheDiskGb", titleKey: "engines.prefixCacheDiskGbTitle", detailKey: "engines.prefixCacheDiskGbDetail", type: "number", placeholder: "20" },
-      { key: "extraArguments", titleKey: "engines.extraArgumentsTitle", detailKey: "engines.extraArgumentsDetail", type: "text", placeholder: "--flag value" },
-    ],
+    rows: cacheRows,
   });
   return groups;
 }

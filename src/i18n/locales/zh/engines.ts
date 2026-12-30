@@ -72,6 +72,8 @@ export default {
   capabilityVideo: "视频",
   capabilitySpeech: "语音",
   capabilityAudio: "语音",
+  capability3d: "3D 生成",
+  model3dService: "3D 服务",
   // Tuning groups
   tuningAccelTitle: "加速与内存",
   tuningContextTitle: "上下文与视觉",

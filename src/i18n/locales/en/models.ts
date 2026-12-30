@@ -17,8 +17,11 @@ export default {
   capImage: "Drawing",
   capVideo: "Video",
   capSpeech: "Speech",
+  cap3d: "3D",
 
   // Models page toolbar
+  title: "Models",
+  summary: "{{models}} models · {{installed}}/{{total}} engines",
   downloadCenter: "Download center",
   modelHub: "Model hub",
   refresh: "Refresh",
@@ -211,6 +214,9 @@ export default {
   updateOnlyChanged: "Updates replace only changed files",
   selectQuant: "Select GGUF quantization",
   quantCount: "{{count}} quantizations",
+  selectSpec: "Select model build",
+  specCount: "{{count}} builds",
+  nuomiVariantNote: "Downloads only the selected generator and the shared voxel decoder; DINOv2 / VGG16 / background removal are shared NUOMI auxiliary weights installed once.",
   shardCount: "{{parts}}/{{total}} shards",
   requiredFillMissing: "Required · fills missing shards",
   optional: "Optional",

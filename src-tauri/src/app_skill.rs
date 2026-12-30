@@ -254,6 +254,7 @@ fn engine_status(state: &AppState, engine: &str) -> String {
     for (label, slot) in [
         ("图像助手", crate::engine::runtime::auxiliary_slot(engine)),
         ("语音助手", crate::engine::runtime::tts_slot(engine)),
+        ("3D 助手", crate::engine::runtime::model3d_slot(engine)),
     ] {
         if let Some(aux) = state.runtime.view(&slot).filter(|view| view.is_running()) {
             lines.push(format!(

@@ -72,6 +72,8 @@ export default {
   capabilityVideo: "Video",
   capabilitySpeech: "Speech",
   capabilityAudio: "Audio",
+  capability3d: "3D",
+  model3dService: "3D service",
   // Tuning groups
   tuningAccelTitle: "Acceleration & memory",
   tuningContextTitle: "Context & vision",

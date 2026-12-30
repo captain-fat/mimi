@@ -61,6 +61,15 @@ scripts/        pack 构建、版本与安装脚本
 5. 生图是跨引擎的能力：`generate_images` 对任何对话模型开放，调用时在
    `mlx-serve#image` 辅助槽位按需启动独立的 mlx-serve 进程，使用自己的端口与
    前缀缓存。该进程常驻，前台文本引擎换模型或换引擎时不会被停掉。
+   生 3D 是同一模式：`generate_3d` 在 `nuomi#3d` 辅助槽位按需启动 NUOMI 运行时
+   （基于 FLiTo），
+   把用户附带（或刚由 `generate_images` 生成）的图片经 preprocess → generate →
+   SDF mesh 转成 `.glb`，保存在支持目录 `models3d/` 并附在回复里。
+   NUOMI 是纯辅助引擎，不会被设为默认/当前对话引擎，也不会随应用启动自动拉起。
+  它的运行时由 `scripts/engines/build-nuomi-pack.sh` 从 `imi4u36d/nuomi` 的 GitHub tag
+  构建成自包含 pack（`bin/{nuomi,pixi}` + `vendor/ml-flito` 运行时，不含权重），
+  经 `pack-index.json` / `packs` release 安装；模型包放在 MIMI 的 `models/nuomi/<id>/`，
+  启动时用 `--models-dir {models} --model {model}` 指向所选模型。
 
 ## 磁盘布局
 
