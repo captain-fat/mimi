@@ -141,19 +141,24 @@ export function PanelPage() {
   // set_panel_size 同步两维，避免高度/宽度两个命令互相覆盖。
   const contentRef = useRef<HTMLDivElement | null>(null);
   const minimalRef = useRef<HTMLDivElement | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const lastSizeRef = useRef({ width: 0, height: 0 });
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const el = contentRef.current;
     if (!el) return;
     const sync = () => {
-      const height = Math.ceil(el.getBoundingClientRect().height);
+      // 弹层打开时窗口临时加高装下弹层（弹层 absolute 不占布局高，
+      // 内容高度量不到它）：内容高 + 弹层高 + 间距。
+      const picker = pickerRef.current;
+      const pickerHeight = picker && pickerOpen ? Math.ceil(picker.getBoundingClientRect().height) + 8 : 0;
+      const height = Math.ceil(el.getBoundingClientRect().height) + pickerHeight;
       const bar = minimalRef.current;
       // 极简模式：窄条 scrollWidth + 窗口内边距(p-2=8×2) + 卡片内边距(p-2.5=10×2)
       const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 36 : 420;
       const prev = lastSizeRef.current;
       // 诊断：窄条量宽日志。
-      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal}`);
+      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal} picker=${pickerHeight}`);
       if (
         (height > 0 && Math.abs(height - prev.height) >= 2) ||
         Math.abs(width - prev.width) >= 2
@@ -168,7 +173,7 @@ export function PanelPage() {
     // 窄条自身尺寸变化（指标增减）也要触发重算。
     if (minimalRef.current) observer.observe(minimalRef.current);
     return () => observer.disconnect();
-  }, [snapshot, minimal]);
+  }, [snapshot, minimal, pickerOpen]);
 
   // 设置到达后同步钉住、透明度与极简模式到窗口；用户改动时写回设置。
   const settings = snapshot?.settings;
@@ -729,6 +734,7 @@ export function PanelPage() {
               <AnimatePresence initial={false}>
                 {pickerOpen ? (
                   <motion.div
+                    ref={pickerRef}
                     key="metric-picker"
                     initial={{ opacity: 0, y: -4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
