@@ -152,6 +152,8 @@ export function PanelPage() {
       // 极简模式：窄条 scrollWidth + 窗口内边距(p-2=8×2) + 卡片内边距(p-2.5=10×2)
       const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 36 : 420;
       const prev = lastSizeRef.current;
+      // 诊断：窄条量宽日志。
+      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal}`);
       if (
         (height > 0 && Math.abs(height - prev.height) >= 2) ||
         Math.abs(width - prev.width) >= 2
@@ -163,6 +165,8 @@ export function PanelPage() {
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(el);
+    // 窄条自身尺寸变化（指标增减）也要触发重算。
+    if (minimalRef.current) observer.observe(minimalRef.current);
     return () => observer.disconnect();
   }, [snapshot, minimal]);
 
