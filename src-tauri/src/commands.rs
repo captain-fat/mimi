@@ -2047,7 +2047,7 @@ pub fn set_panel_dragging(dragging: bool) {
 /// 等于原地不动；只有首次尺寸同步（面板还在默认右上角）才真正贴屏幕右上。
 #[tauri::command]
 pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
-    let width = width.clamp(420.0, 1600.0);
+    let width = width.clamp(300.0, 1600.0);
     let height = height.clamp(60.0, 720.0);
     let handle = app.clone();
     let app_for_task = app.clone();

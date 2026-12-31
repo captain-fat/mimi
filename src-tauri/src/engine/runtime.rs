@@ -2075,6 +2075,19 @@ fn ingest_status(engine: &str, view: &mut EngineRuntimeView, status: &Value, _id
             );
             view.cache_hit_rate = f64_at(status, &["cache.token_hit_rate", "cache.hit_rate"])
                 .map(|v| v.clamp(0.0, 1.0));
+            // 草稿接受率：Splash 在 metrics.* 下报 drafted_tokens /
+            // accepted_draft_tokens（也直接给 draft_acceptance_rate）。
+            // 之前只有 mtplx 分支解析，Splash 引擎下草稿指标永远空。
+            let drafted = f64_at(status, &["metrics.drafted_tokens"]).unwrap_or_default();
+            let accepted =
+                f64_at(status, &["metrics.accepted_draft_tokens"]).unwrap_or_default();
+            if drafted > 0.0 {
+                view.draft_acceptance = Some(accepted / drafted);
+            } else if let Some(rate) =
+                f64_at(status, &["metrics.draft_acceptance_rate"])
+            {
+                view.draft_acceptance = Some(rate.clamp(0.0, 1.0));
+            }
             // Context the engine holds right now across active requests.
             // `kv.pages_active` ramps from 0 during prefill, sums concurrent
             // requests, and drops to 0 on completion, so active request

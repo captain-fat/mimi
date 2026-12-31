@@ -66,7 +66,12 @@ export const api = {
     call<UpdateMetadata | null>("check_update", { channel }),
 
   systemMemory: () =>
-    call<{ usedBytes: number; totalBytes: number }>("system_memory_usage"),
+    call<{
+      usedBytes: number;
+      totalBytes: number;
+      swapUsedBytes: number;
+      swapTotalBytes: number;
+    }>("system_memory_usage"),
 
   systemMetrics: () =>
     call<{

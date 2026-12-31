@@ -12,7 +12,6 @@ import {
   cx,
   easings,
   Icon,
-  MarqueeText,
   Pill,
   PulseDot,
   springs,
@@ -42,7 +41,7 @@ import {
   useStabilizedLiveRate,
 } from "../lib/overviewMetrics";
 import {
-  PANEL_METRIC_ORDER,
+  PANEL_METRIC_GROUPS,
   resolvePanelMetrics,
   type PanelMetricKey,
 } from "../lib/panelMetrics";
@@ -125,6 +124,8 @@ export function PanelPage() {
   const [systemMemory, setSystemMemory] = useState<{
     usedBytes: number;
     totalBytes: number;
+    swapUsedBytes: number;
+    swapTotalBytes: number;
   } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [prefillSeries, setPrefillSeries] = useState<RateSample[]>([]);
@@ -140,6 +141,37 @@ export function PanelPage() {
   const [opacityOpen, setOpacityOpen] = useState(false);
   // 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。
   const [minimal, setMinimal] = useState(false);
+  // 头部收纳：卡片行比头部窄时（指标勾得少），右侧只留收起 + 抽屉
+  // 按钮，其余四个控制按钮（透明度/极简/指标选择/钉住）进抽屉弹层。
+  const [compactHeader, setCompactHeader] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  // 弹层点击外部收起：抽屉/指标/透明度三个弹层。useClickOutside 的
+  // 回调无参拿不到 target，抽屉需要「点抽屉外且点指标弹层外才关」
+  // 的判断（抽屉里点「选择指标」后指标弹层打开，点它的 checkbox
+  // 不能把抽屉关了），所以抽屉自己监听 mousedown 查 target。
+  // 弹层点击外部收起：抽屉自己监听 mousedown 查 target（见下）；
+  // 指标/透明度弹层都内联在抽屉里，不再有独立弹层，
+  // useClickOutside 的两个 ref 随平铺弹层一起移除。
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (drawerRef.current?.contains(target)) return;
+      if (target?.closest("[data-panel-picker]")) return;
+      // 点抽屉触发按钮本身不算「点外面」：mousedown 先于 click 到达，
+      // 若这里把 drawerOpen 关了，click 的 toggle 拿到已关闭的最新状态
+      // 又翻回打开，表现为「抽屉开着时点按钮关不上」。放行给按钮自己的
+      // toggle 处理。
+      if (target?.closest("[data-panel-drawer-toggle]")) return;
+      setDrawerOpen(false);
+      // 收纳态下指标列表内联在抽屉里（useClickOutside 的 ref 挂在
+      // 非收纳态弹层上，收纳态下为 null 不会自动关），点外面手动关。
+      setPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [drawerOpen]);
   const [systemReadings, setSystemReadings] = useState<{
     cpuUsage: number | null;
     gpuUsage: number | null;
@@ -151,6 +183,7 @@ export function PanelPage() {
   // set_panel_size 同步两维，避免高度/宽度两个命令互相覆盖。
   const contentRef = useRef<HTMLDivElement | null>(null);
   const minimalRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
   const opacityRef = useRef<HTMLDivElement | null>(null);
   const lastSizeRef = useRef({ width: 0, height: 0 });
@@ -167,8 +200,20 @@ export function PanelPage() {
       const opacityMenu = opacityRef.current;
       const opacityHeight =
         opacityMenu && opacityOpen ? Math.ceil(opacityMenu.getBoundingClientRect().height) + 8 : 0;
-      const height =
-        Math.ceil(el.getBoundingClientRect().height) + pickerHeight + opacityHeight;
+      // 收纳态抽屉弹层（含内联指标列表）也是 absolute 不占布局高，且比
+      // 头部弹层更容易超高（12 项勾选 + 组标签 ≈ 300px+）：不补进窗口
+      // 高度就被窗口底边裁掉，用户看到的是「抽屉被截断/消失」。按抽屉
+      // 底缘相对内容顶缘的位置算需要的最小窗口高。
+      const drawer = drawerRef.current;
+      let drawerMinHeight = 0;
+      if (drawer && drawerOpen) {
+        const drawerBottom = drawer.getBoundingClientRect().bottom;
+        drawerMinHeight = Math.ceil(drawerBottom - el.getBoundingClientRect().top) + 8;
+      }
+      const height = Math.max(
+        Math.ceil(el.getBoundingClientRect().height) + pickerHeight + opacityHeight,
+        drawerMinHeight,
+      );
       const bar = minimalRef.current;
       // 极简模式：窄条每行最多 5 格（max-content 网格，宽度由内容定），
       // 窗口宽直接量窄条自身 offsetWidth，再加窗口内边距(p-2=8×2)
@@ -178,10 +223,81 @@ export function PanelPage() {
       if (minimal && bar) {
         barWidth = bar.offsetWidth + 4;
       }
-      const width = minimal && bar ? barWidth + 36 : 420;
+      // 普通模式：卡片定宽（128px），窗口宽按可见卡片最多的组定——
+      // 横向内边距 = 内容 p-2(8×2) + 描边 1.5×2 + 卡片 p-2.5(10×2) = 39，
+      // 卡片间距 gap-1.5(6)。弹层宽于网格时弹窗优先（pickerOpen 同高套路）。
+      // selectedMetrics 在组件后部声明，effect 里直接 resolve 避免
+      // TDZ；resolvePanelMetrics 是纯函数，结果与 useMemo 一致。
+      const visibleSet = new Set(
+        resolvePanelMetrics(snapshot?.settings?.panelMetrics),
+      );
+      const maxTiles = Math.max(
+        1,
+        ...PANEL_METRIC_GROUPS.map((group) =>
+          group.keys.filter((key) => visibleSet.has(key)).length,
+        ),
+      );
+      const gridWidth = 39 + maxTiles * 128 + (maxTiles - 1) * 6;
+      // 收纳判断：内容行（普通模式卡片行 / 极简模式窄条）比头部窄时，
+      // 右侧只留收起+抽屉，四个控制按钮进弹层。阈值用固定估算而非
+      // scrollWidth：收纳后头部变短，若用实宽判断会形成「收纳→头部短
+      // →更收纳」的棘轮。内容宽 ≤ 380 时收纳（极简模式窄条同样
+      // 参与，它常常比头部窄）。
+      const contentWidth = minimal && bar ? barWidth + 36 : gridWidth;
+      const compact = contentWidth <= 380;
+      setCompactHeader(compact);
+      // 头部固有宽：控制簇常驻 ml-auto，auto margin 吃掉自由空间后
+      // scrollWidth 恒等于容器宽（自引用），所以统一量子项 offsetWidth
+      // 之和 + 间距（gap-2 = 8px），与窗口现宽无关；chip 是内容自适应宽
+      // （max-width 只封顶），offsetWidth 量到的就是当前实际占宽。
+      const header = headerRef.current;
+      const headerWidth = header
+        ? Math.ceil(
+            Array.from(header.children).reduce(
+              (sum, kid) => sum + (kid as HTMLElement).offsetWidth,
+              0,
+            ) + 8 * Math.max(0, header.children.length - 1),
+          ) + 39
+        : 400;
+      // 普通模式会话区最小宽：MarqueeText 撑宽修掉后，1 卡片的窗口被
+      // 头部固有宽（~300）撑着，会话行 260px 内容宽能放下「已生成 X
+      // tokens + 进度条 + tok/s + 首字」；再挤一点就把下限抬到 259
+      // （360 试过，非极简太宽）。取 259 让窗口 ≈ 300 不顶高。
+      const sessionMinWidth = 259 + 39;
+      // 收纳态窗口宽：headerWidth 已是固有宽（子项之和），直接与内容
+      // 宽取大；min(…, 380) 的夹击只是防子项意外超宽的双保险。
+      // 极简模式窗口宽：以窄条实宽为准。头部固有宽在极简模式不可
+      // 信——chip 是 flex-1，整行被拉到窗口宽，headerRef 量到的是窗口
+      // 宽的自引用值（win=420 就是被 head=381 假固有宽撑出来的，
+      // 窄条才 179）。头部固有内容（退出+引擎chip+启停+抽屉+收起
+      // ≈ 240）永远 < 窄条+边距，不会反过来挤窄窗口。
+      // 极简模式窗口宽：窄条实宽与会话最小宽取大——窄条 180 时窗口
+      // ~216，会话行「已生成 + 进度条 + tok/s + 首字」需要 ~260 内容
+      // 宽，不取大就挤。会话区占满窗口宽（用户要求），窗口被会话
+      // 撑宽时窄条 self-start 靠左不受影响。
+      const width = minimal && bar
+        ? Math.max(barWidth + 36, sessionMinWidth)
+        : compact
+          ? Math.max(gridWidth, Math.min(headerWidth, 380), sessionMinWidth)
+          : Math.max(gridWidth, headerWidth, sessionMinWidth);
+      // 模型 chip 弹性限宽：非收纳态由网格宽驱动（纯计算值，不依赖 DOM，
+      // 无「窗口宽→chip 宽→scrollWidth→窗口宽」的死锁）。网格宽 ≥ 560
+      // 时限 200，往下线性缩到 96。
+      // 收纳态另算：窗口宽夹在 ≤ 380，chip 上限由网格宽驱动而非固定
+      // 280——每组只剩 1 张卡时网格宽才 167，固定 280 上限让 chip 按
+      // 实际可用空间（≈155）撑开，比整行卡片还宽。chipMax =
+      // 网格宽 - 头部除 chip 外的固定件（内边距39 + 退出24 + 引擎chip≈84
+      // + 启停24 + 控制簇≈74 + 间距≈32 ≈ 277，取整 241 留余量），
+      // 卡片少 chip 窄、卡片多 chip 宽，与网格联动。
+      // CSS 变量同步到 chip 的 max-width；短模型名时 chip 照旧自适应内容宽。
+      // CSS 变量同步到 chip 的 max-width；短模型名时 chip 照旧自适应内容宽。
+      const chipMax = compact
+        ? Math.max(96, Math.min(280, gridWidth - 241))
+        : Math.round(
+            Math.max(96, Math.min(200, 96 + ((gridWidth - 167) / 393) * 104)),
+          );
+      contentRef.current?.style.setProperty("--panel-chip-max", `${chipMax}px`);
       const prev = lastSizeRef.current;
-      // 诊断：窄条量宽日志。
-      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal} picker=${pickerHeight} opacity=${opacityHeight}`);
       if (
         (height > 0 && Math.abs(height - prev.height) >= 2) ||
         Math.abs(width - prev.width) >= 2
@@ -196,7 +312,9 @@ export function PanelPage() {
     // 窄条自身尺寸变化（指标增减）也要触发重算。
     if (minimalRef.current) observer.observe(minimalRef.current);
     return () => observer.disconnect();
-  }, [snapshot, minimal, pickerOpen, opacityOpen]);
+    // 指标勾选变化入依赖：勾选后窗口宽必须跟着重算（之前依赖
+    // snapshot 的异步更新时序，读到旧值导致 4 卡切 1 卡后窗口不缩）。
+  }, [snapshot, minimal, pickerOpen, opacityOpen, compactHeader, drawerOpen, snapshot?.settings?.panelMetrics]);
 
   // 设置到达后同步钉住、透明度与极简模式到窗口；用户改动时写回设置。
   const settings = snapshot?.settings;
@@ -269,11 +387,20 @@ export function PanelPage() {
     const target = event.target as HTMLElement | null;
     if (
       target?.closest(
-        'button, a, input, select, textarea, [role="button"], [role="tab"]',
+        // label/[data-panel-picker]/[data-panel-drawer]：抽屉内联指标列表的
+        // 行是 label（点它切换 checkbox），列表与抽屉本体也不是拖拽区——
+        // 不排除的话在抽屉里点组标签/行空白会发起面板拖拽并把三个弹层全关。
+        'button, a, input, select, textarea, label, [role="button"], [role="tab"], [data-panel-picker], [data-panel-drawer]',
       )
     ) {
       return;
     }
+    // 点头部空白处（非按钮）时收起所有弹层：useClickOutside 监听的是
+    // document 的 mousedown，但头部拖拽接管事件后弹层 ref 的 contains
+    // 检测来不及跑（拖拽是模态的），手动补一刀。
+    setDrawerOpen(false);
+    setPickerOpen(false);
+    setOpacityOpen(false);
     event.preventDefault();
     void invoke("set_panel_dragging", { dragging: true }).catch(() => undefined);
     void invoke("drag_panel")
@@ -581,6 +708,13 @@ export function PanelPage() {
     return Math.max(exact, estimated);
   }, [running, engine?.id, model, runtime?.contextTokens, live.active]);
 
+  // 上下文占用保留：与概览页同口径——空闲时引擎不报上下文（Splash 的
+  // context_tokens 只在有活跃请求时有值），悬浮窗照旧算出 0 归零；
+  // 记住最后一次非零读数，会话结束后卡片继续显示最后值。
+  const lastContextRef = useRef(0);
+  if (contextUsed > 0) lastContextRef.current = contextUsed;
+  const contextDisplay = contextUsed > 0 ? contextUsed : lastContextRef.current;
+
   const cacheHitInfo = useMemo<{
     rate: number | null;
     source: "engine" | "recent" | null;
@@ -604,6 +738,32 @@ export function PanelPage() {
     if (prompt <= 0) return { rate: null, source: null };
     return { rate: Math.min(1, cached / prompt), source: "recent" };
   }, [running, runtime?.cacheHitRate, live.recent]);
+
+  // 首字延迟分位数：取最近 20 次成功请求的 firstTokenMs（含排队，体验
+  // 口径），p95 主显、p50 进副文案。后端 RequestRecord 已落盘，纯前端聚合。
+  const ttftInfo = useMemo(() => {
+    const values = live.recent
+      .slice(0, 20)
+      .map((row) => row.firstTokenMs)
+      .filter((value): value is number => value !== null && value > 0)
+      .sort((a, b) => a - b);
+    if (values.length === 0) return { p95Ms: null, p50Ms: null, count: 0 };
+    const percentile = (q: number) =>
+      values[Math.min(values.length - 1, Math.ceil(q * values.length) - 1)];
+    return { p95Ms: percentile(0.95), p50Ms: percentile(0.5), count: values.length };
+  }, [live.recent]);
+
+  // 草稿接受率：仅 mtplx 系投机解码引擎上报，其余引擎为 null。
+  const draftAcceptance = running ? (runtime?.draftAcceptance ?? null) : null;
+
+  // Swap：内存打满开始交换是本地推理掉速的头号元凶，单独一格区分
+  // 「内存紧」和「已在掉速」。
+  const swapInfo = systemMemory
+    ? {
+        usedBytes: systemMemory.swapUsedBytes,
+        totalBytes: systemMemory.swapTotalBytes,
+      }
+    : null;
 
   // 已节省视图跟随概览卡：读同一个 localStorage 键（total/today），
   // 概览切到今日时悬浮窗也显今日；storage 事件跨窗口同步，面板重新
@@ -713,8 +873,10 @@ export function PanelPage() {
   };
 
   const ceiling = runtime?.contextWindow ?? null;
+  // 进度条与百分比跟数字同口径：用保留值 contextDisplay，否则会话
+  // 结束后数字留着、进度条却归零。
   const ctxShare =
-    ceiling && ceiling > 0 ? Math.min(1, contextUsed / ceiling) : 0;
+    ceiling && ceiling > 0 ? Math.min(1, contextDisplay / ceiling) : 0;
   const ctxPercent = ceiling ? `${Math.round(ctxShare * 100)}%` : "—";
 
   const engineMemoryBytes = running ? (runtime?.memoryBytes ?? null) : null;
@@ -778,7 +940,7 @@ export function PanelPage() {
       ref={contentRef}
       className={cx(
         "panel-surface-text flex flex-col p-2 text-ink select-none antialiased",
-        pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
+        pickerOpen || opacityOpen || drawerOpen ? "overflow-visible" : "overflow-hidden",
       )}
       // 光晕强度跟背景同步：背景越透（挡位越低）表面色光晕越浓，
       // 把淡灰文字从亮桌面上托出来；CSS 变量驱动，见 index.css。
@@ -842,7 +1004,7 @@ export function PanelPage() {
       <div
         className={cx(
           "relative z-10 flex flex-col gap-1 rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
-          pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
+          pickerOpen || opacityOpen || drawerOpen ? "overflow-visible" : "overflow-hidden",
         )}
         // 背景按透明度挡位调淡（感知曲线调实）：窗口透明，桌面从表面色
         // 后透出；文字与图标不随挡位变，保持锐利。
@@ -858,6 +1020,7 @@ export function PanelPage() {
             避免注入脚本重复发起第二条拖拽）；行内按钮自身可点不受拖拽影响。 */}
         <header className="flex shrink-0 flex-col gap-1.5">
           <div
+            ref={headerRef}
             className="flex h-[34px] shrink-0 cursor-grab items-center gap-2 active:cursor-grabbing"
             data-panel-hit
             onMouseDown={handleHeaderMouseDown}
@@ -873,9 +1036,8 @@ export function PanelPage() {
             >
               <Icon name="power" size={11} />
             </button>
-            <span className="flex-none text-[12px] font-semibold tracking-[0.5px] text-ink2">
-              MIMI
-            </span>
+            {/* MIMI 字标已去掉：头部收窄把空间让给指标区，品牌展示
+                由窗口本身的圆角描边承担。左端只剩状态点 + 引擎 chip。 */}
             {/* 引擎 chip：状态点 + 引擎名 */}
             <span className="flex min-w-0 flex-none items-center gap-1.5 rounded-full bg-white/7 px-2 py-[3px]">
               <span
@@ -889,8 +1051,16 @@ export function PanelPage() {
                 {engine?.name ?? t("common.noEngineInstalled")}
               </span>
             </span>
-            {/* 模型 chip：限宽省略 */}
-            <span className="flex min-w-0 max-w-[280px] items-center rounded-full bg-white/7 px-2 py-[3px]">
+            {/* 模型 chip：内容自适应宽 + max-width 封顶（--panel-chip-max，
+                由尺寸同步 effect 写入）。短模型名 chip 收窄贴住文字，长名
+                超长省略号截断。两种模式都 flex-1：控制簇 ml-auto 靠右后，
+                窗口比头部固有宽多出的空间由 chip 拉宽填掉，不留悬空空
+                白；chipMax 封顶保证不会超宽（非极简模式 chipMax 由网格
+                宽驱动，窗口宽 ≥ 网格宽时 chip 最多到上限）。 */}
+            <span
+              className="flex min-w-0 flex-1 items-center rounded-full bg-white/7 px-2 py-[3px]"
+              style={{ maxWidth: "var(--panel-chip-max, 200px)" }}
+            >
               <span className="truncate text-[10.5px] text-ink2">
                 {model ? displayModel(model) : "—"}
               </span>
@@ -934,158 +1104,165 @@ export function PanelPage() {
                 </svg>
               )}
             </button>
-            <span className="flex-1" />
-            {/* 控制簇：透明度 / 极简 / 指标选择 / 钉住 / 收起 */}
-            <div className="relative flex shrink-0 items-center gap-0.5">
-              {/* 透明度挡位按钮：无极滑杆去掉后的离散选项（20–100%） */}
-              <button
-                type="button"
-                title={t("panel.opacity")}
-                aria-label={t("panel.opacity")}
-                aria-expanded={opacityOpen}
-                onClick={() => setOpacityOpen((open) => !open)}
-                className={cx(
-                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
-                  opacityOpen && "bg-white/10 text-ink",
-                )}
-              >
-                {/* 透明度图标：水滴（浓度/透明度通用隐喻） */}
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3 w-3"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
-                </svg>
-              </button>
-              {/* 透明度挡位弹层 */}
-              <AnimatePresence initial={false}>
-                {opacityOpen ? (
-                  <motion.div
-                    ref={opacityRef}
-                    key="opacity-menu"
-                    data-panel-hit
-                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                    transition={{ duration: 0.14, ease: easings.out }}
-                    className="absolute right-0 top-7 z-30 w-[96px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
+            {/* 控制簇：抽屉按钮常驻——不随宽度切换平铺/收纳（交互统一），
+                右侧只留抽屉 + 收起，透明度/极简/指标选择/钉住四个控件
+                进抽屉弹层。不用 ml-auto：窗口宽由网格/会话区决定、常比
+                头部内容宽，靠右会把多余空间全堆在启停和抽屉按钮之间；
+                紧跟启停按钮排列。 */}
+            <div className="relative ml-auto flex shrink-0 items-center gap-0.5">
+                  <button
+                    type="button"
+                    title={t("panel.moreControls")}
+                    aria-label={t("panel.moreControls")}
+                    aria-expanded={drawerOpen}
+                    data-panel-drawer-toggle
+                    onClick={() => setDrawerOpen((open) => !open)}
+                    className={cx(
+                      "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
+                      drawerOpen && "bg-white/10 text-ink",
+                    )}
                   >
-                    {OPACITY_LEVELS.map((level) => (
-                      <button
-                        key={level}
-                        type="button"
-                        onClick={() => handleOpacityLevel(level)}
-                        className={cx(
-                          "flex w-full items-center justify-between rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
-                          Math.abs(opacity - level) < 0.01 && "text-accent",
-                        )}
+                    <Icon name="more" size={12} />
+                  </button>
+                  {/* 抽屉弹层：四个收纳按钮竖排，激活态同头部平铺口径 */}
+                  <AnimatePresence initial={false}>
+                    {drawerOpen ? (
+                      <motion.div
+                        ref={drawerRef}
+                        key="controls-drawer"
+                        data-panel-hit
+                        data-panel-drawer
+                        initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                        transition={{ duration: 0.14, ease: easings.out }}
+                        className="absolute right-0 top-7 z-30 flex w-[132px] flex-col gap-0.5 rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
                       >
-                        <span>{Math.round(level * 100)}%</span>
-                        {Math.abs(opacity - level) < 0.01 ? (
-                          <Icon name="check" size={11} />
+                        <button
+                          type="button"
+                          onClick={() => setOpacityOpen((open) => !open)}
+                          className={cx(
+                            "flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
+                            opacityOpen && "bg-white/10 text-accent",
+                          )}
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                            <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
+                          </svg>
+                          {t("panel.opacity")}
+                          <span className="ml-auto num text-[10px] text-ink3">{Math.round(opacity * 100)}%</span>
+                        </button>
+                        {/* 抽屉态下透明度弹层 DOM 不存在（只在非收纳态
+                            渲染），直接内联挡位横排，点了就生效。 */}
+                        {opacityOpen ? (
+                          <div className="flex gap-0.5 px-1.5 pb-1">
+                            {OPACITY_LEVELS.map((level) => (
+                              <button
+                                key={level}
+                                type="button"
+                                onClick={() => handleOpacityLevel(level)}
+                                className={cx(
+                                  "num flex-1 rounded-[5px] py-0.5 text-[9.5px] transition-colors",
+                                  Math.abs(opacity - level) < 0.01
+                                    ? "bg-accent/15 text-accent"
+                                    : "text-ink3 hover:bg-white/8 hover:text-ink",
+                                )}
+                              >
+                                {Math.round(level * 100)}
+                              </button>
+                            ))}
+                          </div>
                         ) : null}
-                      </button>
-                    ))}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-              <button
-                type="button"
-                title={t("panel.minimalMode")}
-                aria-label={t("panel.minimalMode")}
-                aria-pressed={minimal}
-                onClick={handleToggleMinimal}
-                className={cx(
-                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
-                  minimal && "bg-accent/15 text-accent",
-                )}
-              >
-                {/* 极简图标：向下收窄箭头（两条斜线收成一点） */}
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="h-3 w-3"
-                  aria-hidden="true"
-                >
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                title={t("panel.pickMetrics")}
-                aria-label={t("panel.pickMetrics")}
-                onClick={() => setPickerOpen((open) => !open)}
-                className={cx(
-                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
-                  pickerOpen && "bg-white/10 text-ink",
-                )}
-              >
-                <Icon name="filter" size={12} />
-              </button>
-              <button
-                type="button"
-                title={pinned ? t("panel.unpin") : t("panel.pin")}
-                aria-label={pinned ? t("panel.unpin") : t("panel.pin")}
-                aria-pressed={pinned}
-                onClick={handleTogglePin}
-                className={cx(
-                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
-                  pinned && "bg-accent/15 text-accent",
-                )}
-              >
-                <Icon name="pin" size={12} />
-              </button>
-              <button
-                type="button"
-                title={t("panel.hidePanel")}
-                aria-label={t("panel.hidePanel")}
-                onClick={handleShowMain}
-                className="flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
-              >
-                <Icon name="close" size={12} />
-              </button>
-              {/* 指标选择弹层 */}
-              <AnimatePresence initial={false}>
-                {pickerOpen ? (
-                  <motion.div
-                    ref={pickerRef}
-                    key="metric-picker"
-                    data-panel-hit
-                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                    transition={{ duration: 0.14, ease: easings.out }}
-                    className="absolute right-0 top-7 z-30 w-[150px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleToggleMinimal();
+                            // 动作型按钮：点完即收抽屉，用户去面板上
+                            // 看结果；指标勾选行是连续操作不在此列。
+                            setDrawerOpen(false);
+                          }}
+                          className={cx(
+                            "flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
+                            minimal && "bg-white/10 text-accent",
+                          )}
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+                            <polyline points="6 9 12 15 18 9" />
+                          </svg>
+                          {t("panel.minimalMode")}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPickerOpen((open) => !open)}
+                          className={cx(
+                            "flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
+                            pickerOpen && "bg-white/10 text-accent",
+                          )}
+                        >
+                          <Icon name="filter" size={12} />
+                          {t("panel.pickMetrics")}
+                        </button>
+                        {/* 收纳态下指标弹层和控制簇的 absolute 弹层重叠
+                            （都是 right-0 top-7 z-30），点抽屉里「选择指标」
+                            后指标弹层正好盖住抽屉——用户看到的就是「抽屉
+                            消失」。指标列表直接内联在抽屉里展开，不依赖
+                            absolute 定位。 */}
+                        {pickerOpen ? (
+                          <div
+                            data-panel-picker
+                            className="flex flex-col gap-0.5 rounded-[9px] border border-line/60 bg-well/40 px-1 py-1 dark:bg-white/[0.02]"
+                          >
+                            {PANEL_METRIC_GROUPS.map((group) => (
+                              <div key={group.id}>
+                                <div className="px-1 pb-0.5 pt-1 text-[9px] font-semibold tracking-[0.5px] text-ink3 first:pt-0">
+                                  {t(`panel.metricGroups.${group.id}`)}
+                                </div>
+                                {group.keys.map((key) => (
+                                  <label
+                                    key={key}
+                                    className="flex cursor-pointer items-center gap-1.5 rounded-[6px] px-1 py-[3px] text-[10.5px] text-ink hover:bg-white/8"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={selectedMetrics.includes(key)}
+                                      onChange={(event) =>
+                                        handleMetricToggle(key, event.target.checked)
+                                      }
+                                      className="h-2.5 w-2.5 accent-[var(--accent)]"
+                                    />
+                                    {t(`panel.metricNames.${key}`)}
+                                  </label>
+                                ))}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleTogglePin();
+                            setDrawerOpen(false);
+                          }}
+                          className={cx(
+                            "flex items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
+                            pinned && "bg-white/10 text-accent",
+                          )}
+                        >
+                          <Icon name="pin" size={12} />
+                          {pinned ? t("panel.unpin") : t("panel.pin")}
+                        </button>
+                      </motion.div>
+                    ) : null}
+                  </AnimatePresence>
+                  <button
+                    type="button"
+                    title={t("panel.hidePanel")}
+                    aria-label={t("panel.hidePanel")}
+                    onClick={handleShowMain}
+                    className="flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
                   >
-                    {PANEL_METRIC_ORDER.map((key) => (
-                      <label
-                        key={key}
-                        className="flex cursor-pointer items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedMetrics.includes(key)}
-                          onChange={(event) =>
-                            handleMetricToggle(key, event.target.checked)
-                          }
-                          className="h-3 w-3 accent-[var(--accent)]"
-                        />
-                        {t(`panel.metricNames.${key}`)}
-                      </label>
-                    ))}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
+                    <Icon name="close" size={12} />
+                  </button>
             </div>
           </div>
 
@@ -1106,68 +1283,113 @@ export function PanelPage() {
           </AnimatePresence>
         </header>
 
-        {/* 指标区：普通模式 3 列网格；极简模式窄条每行最多 5 格，
-            超出换行——窗口宽度按最宽一行量出。 */}
+        {/* 指标区：按组呈现（推理性能 / 上下文与缓存 / 系统资源）。
+            普通模式：每组一行定宽卡片（128px），组间分割线 + 组标签，
+            窗口宽按卡片最多的组定（见宽度同步）；空组整组隐藏。
+            极简模式：每组一条窄带，带组短名，格间细竖线分隔。 */}
         {minimal ? (
           <div
             ref={minimalRef}
-            className="grid shrink-0 grid-cols-[repeat(5,max-content)] gap-x-1 self-start rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
+            className="flex shrink-0 flex-col gap-1 self-start rounded-[10px] border border-line bg-well/50 px-1 py-1 dark:bg-white/[0.03]"
           >
-            {selectedMetrics.map((key, index) => (
-              <PanelMinimalCell
-                key={key}
-                metricKey={key}
-                label={t(`panel.metricNames.${key}`)}
-                divider={index % 5 > 0}
-                animatedPrefill={animatedPrefill}
-                animatedDecode={animatedDecode}
-                contextUsed={contextUsed}
-                ceiling={ceiling}
-                ctxShare={ctxShare}
-                systemMemory={systemMemory}
-                totalMem={totalMem}
-                memoryFraction={memoryFraction}
-                kvRate={kvRate}
-                kvPercent={kvPercent}
-                savings={savingsInfo}
-                systemReadings={systemReadings}
-              />
-            ))}
+            {PANEL_METRIC_GROUPS.map((group) => {
+              const keys = group.keys.filter((key) =>
+                selectedMetrics.includes(key),
+              );
+              if (keys.length === 0) return null;
+              return (
+                <div key={group.id} className="flex items-center">
+                  <span className="w-[30px] flex-none pl-0.5 text-[9px] font-semibold tracking-[0.5px] text-ink3">
+                    {t(`panel.metricGroupsShort.${group.id}`)}
+                  </span>
+                  {keys.map((key, index) => (
+                    <PanelMinimalCell
+                      key={key}
+                      metricKey={key}
+                      label={t(`panel.metricNames.${key}`)}
+                      divider={index > 0}
+                      animatedPrefill={animatedPrefill}
+                      animatedDecode={animatedDecode}
+                      ttftInfo={ttftInfo}
+                      queueDepth={waitingCount}
+                      draftAcceptance={draftAcceptance}
+                      contextUsed={contextDisplay}
+                      ceiling={ceiling}
+                      ctxShare={ctxShare}
+                      systemMemory={systemMemory}
+                      totalMem={totalMem}
+                      memoryFraction={memoryFraction}
+                      kvRate={kvRate}
+                      kvPercent={kvPercent}
+                      savings={savingsInfo}
+                      swapInfo={swapInfo}
+                      systemReadings={systemReadings}
+                    />
+                  ))}
+                </div>
+              );
+            })}
           </div>
         ) : (
-          <div className="grid shrink-0 grid-cols-3 gap-1.5">
-            {selectedMetrics.map((key) => (
-              <PanelMetricTile
-                key={key}
-                metricKey={key}
-                label={t(`panel.metricNames.${key}`)}
-                prefill={prefill}
-                decode={decode}
-                animatedPrefill={animatedPrefill}
-                animatedDecode={animatedDecode}
-                prefillSeries={contiguousRateSeries(prefillSeries)}
-                decodeSeries={contiguousRateSeries(live.samples)}
-                contextUsed={contextUsed}
-                ceiling={ceiling}
-                ctxShare={ctxShare}
-                ctxPercent={ctxPercent}
-                systemMemory={systemMemory}
-                engineMemoryBytes={engineMemoryBytes}
-                totalMem={totalMem}
-                memoryFraction={memoryFraction}
-                memoryPercent={memoryPercent}
-                kvRate={kvRate}
-                kvPercent={kvPercent}
-                kvSource={cacheHitInfo.source}
-                savings={savingsInfo}
-                systemReadings={systemReadings}
-              />
-            ))}
+          <div className="flex shrink-0 flex-col gap-1.5">
+            {PANEL_METRIC_GROUPS.map((group, groupIndex) => {
+              const keys = group.keys.filter((key) =>
+                selectedMetrics.includes(key),
+              );
+              if (keys.length === 0) return null;
+              return (
+                <div
+                  key={group.id}
+                  className={cx(
+                    "flex flex-col gap-1",
+                    groupIndex > 0 && "border-t border-line pt-1.5",
+                  )}
+                >
+                  <div className="pl-0.5 text-[9.5px] font-semibold uppercase tracking-[0.8px] text-ink3">
+                    {t(`panel.metricGroups.${group.id}`)}
+                  </div>
+                  <div className="flex gap-1.5">
+                    {keys.map((key) => (
+                      <PanelMetricTile
+                        key={key}
+                        metricKey={key}
+                        label={t(`panel.metricNames.${key}`)}
+                        prefill={prefill}
+                        decode={decode}
+                        animatedPrefill={animatedPrefill}
+                        animatedDecode={animatedDecode}
+                        prefillSeries={contiguousRateSeries(prefillSeries)}
+                        decodeSeries={contiguousRateSeries(live.samples)}
+                        ttftInfo={ttftInfo}
+                        queueDepth={waitingCount}
+                        draftAcceptance={draftAcceptance}
+                        contextUsed={contextDisplay}
+                        ceiling={ceiling}
+                        ctxShare={ctxShare}
+                        ctxPercent={ctxPercent}
+                        systemMemory={systemMemory}
+                        engineMemoryBytes={engineMemoryBytes}
+                        totalMem={totalMem}
+                        memoryFraction={memoryFraction}
+                        memoryPercent={memoryPercent}
+                        kvRate={kvRate}
+                        kvPercent={kvPercent}
+                        kvSource={cacheHitInfo.source}
+                        savings={savingsInfo}
+                        swapInfo={swapInfo}
+                        systemReadings={systemReadings}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
         {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）。
-            退出按钮已移到头部左上角；透明度滑杆已移除（alpha 仍由设置同步）。 */}
+            退出按钮已移到头部左上角；透明度滑杆已移除（alpha 仍由设置同步）。
+            会话区占满窗口宽（极简/非极简一致），不与上方指标区对齐。 */}
         {activeRows.length > 0 ? (
           <TraySessionList
             maxVisible={Infinity}
@@ -1267,7 +1489,9 @@ function PanelSessionItem({
           })
         : t("overview.prefilling");
     barHtml = (
-      <span className="h-[4px] flex-1 overflow-hidden rounded-full bg-white/8">
+      // 预填进度条收窄到 max-w-[120px]：行内 tok/s 和剩余倒计时
+      // shrink-0，进度条 flex-1 占满会把右侧文字挤到截断；定宽让出空间。
+      <span className="h-[4px] w-full max-w-[120px] shrink overflow-hidden rounded-full bg-white/8">
         <span
           className="block h-full rounded-full transition-[width] duration-300"
           style={{
@@ -1279,9 +1503,11 @@ function PanelSessionItem({
     );
     statsHtml = (
       <span className="flex shrink-0 items-center gap-1.5">
-        <span className="num font-mono text-[10.5px] font-semibold text-ink2">
-          {animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—"}
-        </span>
+        {animatedSpeed ? (
+          <span className="num font-mono text-[10.5px] font-semibold text-ink2">
+            {rate(animatedSpeed)} tok/s
+          </span>
+        ) : null}
         {row.prefillRemaining !== null ? (
           <span className="num text-[10.5px] text-ink3">
             {t("panel.sessionRemaining", { time: duration(row.prefillRemaining) })}
@@ -1301,9 +1527,11 @@ function PanelSessionItem({
     );
     statsHtml = (
       <span className="flex shrink-0 items-center gap-1.5">
-        <span className="num font-mono text-[10.5px] font-semibold text-ink2">
-          {animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—"}
-        </span>
+        {animatedSpeed ? (
+          <span className="num font-mono text-[10.5px] font-semibold text-ink2">
+            {rate(animatedSpeed)} tok/s
+          </span>
+        ) : null}
         {row.firstTokenSeconds !== null ? (
           <span className="num text-[10.5px] text-ink3">
             {t("panel.sessionFirstToken", { time: duration(row.firstTokenSeconds) })}
@@ -1339,10 +1567,13 @@ function PanelSessionItem({
           <Pill tone={phaseTone} className="!h-[18px] !px-1.5 !text-[10px]">
             {t(phaseKey)}
           </Pill>
-          <MarqueeText
-            text={row.threadTitle ?? displayModel(row.model)}
-            className="min-w-0 flex-1 font-mono text-[11.5px] font-medium text-ink"
-          />
+          {/* MarqueeText 换成纯截断：它的内层 span 是 whitespace-nowrap，
+              min-width 断链时按模型名全文宽参与父级 max-content 计算，
+              把卡片区/会话区/窗口一起撑宽（win=420 vs gridW=167 的元凶）。
+              悬浮窗场景不需要跑马灯，截断足够。 */}
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] font-medium text-ink">
+            {row.threadTitle ?? displayModel(row.model)}
+          </span>
         </div>
         {/* 第二行：数据 + 进度条 + 速率/首字 */}
         <div className="mt-1 flex items-center gap-2 pl-3">
@@ -1367,8 +1598,9 @@ function PanelSessionItem({
   );
 }
 
-/// 悬浮窗指标磁贴：3 列网格里的一格。速率类带迷你曲线，占用类带进度条，
-/// 温度超 85°C 变黄。数据全部由 PanelPage 算好传入，本组件只负责呈现。
+/// 悬浮窗指标磁贴：分组行里的一格，定宽 128px（窗口宽按卡片最多的组
+/// 定）。速率类带迷你曲线，占用类带进度条，温度超 85°C 变黄。
+/// 数据全部由 PanelPage 算好传入，本组件只负责呈现。
 function PanelMetricTile({
   metricKey,
   label,
@@ -1378,6 +1610,9 @@ function PanelMetricTile({
   animatedDecode,
   prefillSeries,
   decodeSeries,
+  ttftInfo,
+  queueDepth,
+  draftAcceptance,
   contextUsed,
   ceiling,
   ctxShare,
@@ -1391,6 +1626,7 @@ function PanelMetricTile({
   kvPercent,
   kvSource,
   savings,
+  swapInfo,
   systemReadings,
 }: {
   metricKey: PanelMetricKey;
@@ -1401,11 +1637,19 @@ function PanelMetricTile({
   animatedDecode: number | null;
   prefillSeries: number[];
   decodeSeries: number[];
+  ttftInfo: { p95Ms: number | null; p50Ms: number | null; count: number };
+  queueDepth: number;
+  draftAcceptance: number | null;
   contextUsed: number;
   ceiling: number | null;
   ctxShare: number;
   ctxPercent: string;
-  systemMemory: { usedBytes: number; totalBytes: number } | null;
+  systemMemory: {
+    usedBytes: number;
+    totalBytes: number;
+    swapUsedBytes: number;
+    swapTotalBytes: number;
+  } | null;
   engineMemoryBytes: number | null;
   totalMem: number;
   memoryFraction: number;
@@ -1414,6 +1658,7 @@ function PanelMetricTile({
   kvPercent: string;
   kvSource: "engine" | "recent" | null;
   savings: { pricesSet: boolean; yuan: number; totalTokens: number };
+  swapInfo: { usedBytes: number; totalBytes: number } | null;
   systemReadings: {
     cpuUsage: number | null;
     gpuUsage: number | null;
@@ -1424,7 +1669,7 @@ function PanelMetricTile({
   const { t } = useTranslation();
 
   const tileClass =
-    "min-w-0 rounded-[11px] border border-line bg-well/50 px-2.5 py-2 dark:bg-white/[0.035]";
+    "w-[128px] shrink-0 min-w-0 rounded-[11px] border border-line bg-well/50 px-2.5 py-2 dark:bg-white/[0.035]";
   const labelClass = "truncate text-[10px] text-ink3";
   const valueClass =
     "num mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-[-0.02em]";
@@ -1535,40 +1780,118 @@ function PanelMetricTile({
         </>
       );
       break;
-    case "cpu":
-    case "gpu": {
-      const usage = metricKey === "cpu" ? systemReadings?.cpuUsage : systemReadings?.gpuUsage;
-      const hot = usage !== null && usage !== undefined && usage > 80;
+    case "ttft":
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, usage === null || usage === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
-            {usage !== null && usage !== undefined ? Math.round(usage) : "—"}
-            {usage !== null && usage !== undefined ? <span className={unitClass}>%</span> : null}
+          <div className={cx(valueClass, ttftInfo.p95Ms !== null ? "text-ink" : "text-ink3")}>
+            {ttftInfo.p95Ms !== null ? (ttftInfo.p95Ms / 1000).toFixed(1) : "—"}
+            {ttftInfo.p95Ms !== null ? <span className={unitClass}>s</span> : null}
           </div>
-          <div className={barClass}>
-            <div
-              className="h-full rounded-full transition-[width] duration-300"
-              style={{
-                width: `${Math.max(2, usage ?? 0)}%`,
-                background: hot ? "var(--warn)" : "var(--accent)",
-              }}
-            />
+          <div className={subClass}>
+            {ttftInfo.count > 0 && ttftInfo.p50Ms !== null
+              ? t("panel.ttftRecent", {
+                  count: ttftInfo.count,
+                  p50: `${(ttftInfo.p50Ms / 1000).toFixed(1)}s`,
+                })
+              : t("panel.ttftNoData")}
+          </div>
+        </>
+      );
+      break;
+    case "queue":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, queueDepth > 0 ? "text-warn" : "text-ink")}>
+            {queueDepth}
+          </div>
+          <div className={subClass}>{t("panel.queueHint")}</div>
+        </>
+      );
+      break;
+    case "draft":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, draftAcceptance !== null ? "text-good" : "text-ink3")}>
+            {draftAcceptance !== null ? `${Math.round(draftAcceptance * 100)}%` : "—"}
+          </div>
+          <div className={subClass}>{t("panel.draftHint")}</div>
+        </>
+      );
+      break;
+    case "swap":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, swapInfo && swapInfo.usedBytes > 0 ? "text-warn" : "text-ink3")}>
+            {swapInfo && swapInfo.usedBytes > 0 ? memory(swapInfo.usedBytes) : "0"}
+            {swapInfo && swapInfo.usedBytes > 0 ? null : <span className={unitClass}>B</span>}
+          </div>
+          <div className={subClass}>
+            {swapInfo && swapInfo.usedBytes > 0
+              ? t("panel.swapHint")
+              : t("panel.swapFree")}
+          </div>
+        </>
+      );
+      break;
+    case "cpuGpu": {
+      const cpu = systemReadings?.cpuUsage;
+      const gpu = systemReadings?.gpuUsage;
+      const hot =
+        (cpu !== null && cpu !== undefined && cpu > 80) ||
+        (gpu !== null && gpu !== undefined && gpu > 80);
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, cpu === null && gpu === null ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
+            {cpu !== null && cpu !== undefined ? Math.round(cpu) : "—"}
+            <span className={unitClass}>%</span>
+            <span className="text-ink3"> · </span>
+            {gpu !== null && gpu !== undefined ? Math.round(gpu) : "—"}
+            <span className={unitClass}>%</span>
+          </div>
+          <div className="flex gap-1">
+            <div className={cx(barClass, "flex-1")}>
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(2, cpu ?? 0)}%`,
+                  background: cpu !== null && cpu !== undefined && cpu > 80 ? "var(--warn)" : "var(--accent)",
+                }}
+              />
+            </div>
+            <div className={cx(barClass, "flex-1")}>
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(2, gpu ?? 0)}%`,
+                  background: gpu !== null && gpu !== undefined && gpu > 80 ? "var(--warn)" : "var(--accent)",
+                }}
+              />
+            </div>
           </div>
         </>
       );
       break;
     }
-    case "cpuTemp":
-    case "gpuTemp": {
-      const temp = metricKey === "cpuTemp" ? systemReadings?.cpuTempC : systemReadings?.gpuTempC;
-      const hot = temp !== null && temp !== undefined && temp > 85;
+    case "temps": {
+      const cpuTemp = systemReadings?.cpuTempC;
+      const gpuTemp = systemReadings?.gpuTempC;
+      const hot =
+        (cpuTemp !== null && cpuTemp !== undefined && cpuTemp > 85) ||
+        (gpuTemp !== null && gpuTemp !== undefined && gpuTemp > 85);
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, temp === null || temp === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
-            {temp !== null && temp !== undefined ? Math.round(temp) : "—"}
-            {temp !== null && temp !== undefined ? <span className={unitClass}>°C</span> : null}
+          <div className={cx(valueClass, cpuTemp === null && gpuTemp === null ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
+            {cpuTemp !== null && cpuTemp !== undefined ? Math.round(cpuTemp) : "—"}
+            <span className={unitClass}>°</span>
+            <span className="text-ink3"> · </span>
+            {gpuTemp !== null && gpuTemp !== undefined ? Math.round(gpuTemp) : "—"}
+            <span className={unitClass}>°C</span>
           </div>
         </>
       );
@@ -1630,6 +1953,9 @@ function PanelMinimalCell({
   divider,
   animatedPrefill,
   animatedDecode,
+  ttftInfo,
+  queueDepth,
+  draftAcceptance,
   contextUsed,
   ceiling,
   ctxShare,
@@ -1639,6 +1965,7 @@ function PanelMinimalCell({
   kvRate,
   kvPercent,
   savings,
+  swapInfo,
   systemReadings,
 }: {
   metricKey: PanelMetricKey;
@@ -1646,15 +1973,24 @@ function PanelMinimalCell({
   divider: boolean;
   animatedPrefill: number | null;
   animatedDecode: number | null;
+  ttftInfo: { p95Ms: number | null; p50Ms: number | null; count: number };
+  queueDepth: number;
+  draftAcceptance: number | null;
   contextUsed: number;
   ceiling: number | null;
   ctxShare: number;
-  systemMemory: { usedBytes: number; totalBytes: number } | null;
+  systemMemory: {
+    usedBytes: number;
+    totalBytes: number;
+    swapUsedBytes: number;
+    swapTotalBytes: number;
+  } | null;
   totalMem: number;
   memoryFraction: number;
   kvRate: number | null;
   kvPercent: string;
   savings: { pricesSet: boolean; yuan: number; totalTokens: number };
+  swapInfo: { usedBytes: number; totalBytes: number } | null;
   systemReadings: {
     cpuUsage: number | null;
     gpuUsage: number | null;
@@ -1719,38 +2055,58 @@ function PanelMinimalCell({
       value = savings.pricesSet ? `¥${savings.yuan.toFixed(2)}` : "—";
       valueClass2 = cx(valueClass, savings.pricesSet ? "text-good" : "text-ink3");
       break;
-    case "cpu":
-    case "gpu": {
-      const usage = metricKey === "cpu" ? systemReadings?.cpuUsage : systemReadings?.gpuUsage;
-      const hot = usage !== null && usage !== undefined && usage > 80;
-      value = usage !== null && usage !== undefined ? Math.round(usage) : "—";
-      unit = usage !== null && usage !== undefined ? <span className={unitClass}>%</span> : null;
+    case "ttft":
+      value = ttftInfo.p95Ms !== null ? `${(ttftInfo.p95Ms / 1000).toFixed(1)}s` : "—";
+      valueClass2 = cx(valueClass, ttftInfo.p95Ms !== null ? "text-ink" : "text-ink3");
+      break;
+    case "queue":
+      value = String(queueDepth);
+      valueClass2 = cx(valueClass, queueDepth > 0 ? "text-warn" : "text-ink");
+      break;
+    case "draft":
+      value = draftAcceptance !== null ? `${Math.round(draftAcceptance * 100)}%` : "—";
+      valueClass2 = cx(valueClass, draftAcceptance !== null ? "text-good" : "text-ink3");
+      break;
+    case "swap":
+      value = swapInfo && swapInfo.usedBytes > 0 ? memory(swapInfo.usedBytes) : "0";
       valueClass2 = cx(
         valueClass,
-        usage === null || usage === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink",
+        swapInfo && swapInfo.usedBytes > 0 ? "text-warn" : "text-ink3",
       );
-      bar = (
-        <span className={barClass} style={{ width: 44 }}>
-          <span
-            className="block h-full rounded-full transition-[width] duration-300"
-            style={{
-              width: `${Math.max(2, usage ?? 0)}%`,
-              background: hot ? "var(--warn)" : "var(--accent)",
-            }}
-          />
-        </span>
+      break;
+    case "cpuGpu": {
+      const cpu = systemReadings?.cpuUsage;
+      const gpu = systemReadings?.gpuUsage;
+      const hot =
+        (cpu !== null && cpu !== undefined && cpu > 80) ||
+        (gpu !== null && gpu !== undefined && gpu > 80);
+      value =
+        cpu !== null && cpu !== undefined
+          ? `${Math.round(cpu)}% · ${gpu !== null && gpu !== undefined ? Math.round(gpu) : "—"}%`
+          : gpu !== null && gpu !== undefined
+            ? `—% · ${Math.round(gpu)}%`
+            : "—";
+      valueClass2 = cx(
+        valueClass,
+        cpu === null && gpu === null ? "text-ink3" : hot ? "text-warn" : "text-ink",
       );
       break;
     }
-    case "cpuTemp":
-    case "gpuTemp": {
-      const temp = metricKey === "cpuTemp" ? systemReadings?.cpuTempC : systemReadings?.gpuTempC;
-      const hot = temp !== null && temp !== undefined && temp > 85;
-      value = temp !== null && temp !== undefined ? Math.round(temp) : "—";
-      unit = temp !== null && temp !== undefined ? <span className={unitClass}>°C</span> : null;
+    case "temps": {
+      const cpuTemp = systemReadings?.cpuTempC;
+      const gpuTemp = systemReadings?.gpuTempC;
+      const hot =
+        (cpuTemp !== null && cpuTemp !== undefined && cpuTemp > 85) ||
+        (gpuTemp !== null && gpuTemp !== undefined && gpuTemp > 85);
+      value =
+        cpuTemp !== null && cpuTemp !== undefined
+          ? `${Math.round(cpuTemp)}° · ${gpuTemp !== null && gpuTemp !== undefined ? Math.round(gpuTemp) : "—"}°`
+          : gpuTemp !== null && gpuTemp !== undefined
+            ? `—° · ${Math.round(gpuTemp)}°`
+            : "—";
       valueClass2 = cx(
         valueClass,
-        temp === null || temp === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink",
+        cpuTemp === null && gpuTemp === null ? "text-ink3" : hot ? "text-warn" : "text-ink",
       );
       break;
     }

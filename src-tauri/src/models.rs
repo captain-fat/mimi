@@ -58,6 +58,10 @@ pub struct Hardware {
 pub struct SystemMemoryUsage {
     pub used_bytes: u64,
     pub total_bytes: u64,
+    /// 交换区已用 / 总量：内存打满开始 swap 是本地推理掉速的头号
+    /// 元凶，悬浮窗的 Swap 卡靠这两个字段区分「内存紧」和「已在掉速」。
+    pub swap_used_bytes: u64,
+    pub swap_total_bytes: u64,
 }
 
 pub fn installed_model_ids(paths: &Paths, engine: &str, layout: ModelLayout) -> Vec<String> {
@@ -1315,6 +1319,8 @@ pub fn system_memory_usage() -> SystemMemoryUsage {
     SystemMemoryUsage {
         used_bytes: system.used_memory(),
         total_bytes: system.total_memory(),
+        swap_used_bytes: system.used_swap(),
+        swap_total_bytes: system.total_swap(),
     }
 }
 
