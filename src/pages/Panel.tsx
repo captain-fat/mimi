@@ -146,6 +146,7 @@ export function PanelPage() {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const minimalRef = useRef<HTMLDivElement | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
+  const opacityRef = useRef<HTMLDivElement | null>(null);
   const lastSizeRef = useRef({ width: 0, height: 0 });
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -153,10 +154,15 @@ export function PanelPage() {
     if (!el) return;
     const sync = () => {
       // 弹层打开时窗口临时加高装下弹层（弹层 absolute 不占布局高，
-      // 内容高度量不到它）：内容高 + 弹层高 + 间距。
+      // 内容高度量不到它）：内容高 + 弹层高 + 间距。指标筛选与透明度
+      // 挡位两个弹层同一套处理。
       const picker = pickerRef.current;
       const pickerHeight = picker && pickerOpen ? Math.ceil(picker.getBoundingClientRect().height) + 8 : 0;
-      const height = Math.ceil(el.getBoundingClientRect().height) + pickerHeight;
+      const opacityMenu = opacityRef.current;
+      const opacityHeight =
+        opacityMenu && opacityOpen ? Math.ceil(opacityMenu.getBoundingClientRect().height) + 8 : 0;
+      const height =
+        Math.ceil(el.getBoundingClientRect().height) + pickerHeight + opacityHeight;
       const bar = minimalRef.current;
       // 极简模式：量窄条内容的自然总宽（格子 flex-none 不压缩，offsetWidth
       // 求和就是内容真实宽），加窗口内边距(p-2=8×2)+卡片内边距(p-2.5=10×2)
@@ -171,7 +177,7 @@ export function PanelPage() {
       const width = minimal && bar ? barWidth + 36 : 420;
       const prev = lastSizeRef.current;
       // 诊断：窄条量宽日志。
-      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal} picker=${pickerHeight}`);
+      console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal} picker=${pickerHeight} opacity=${opacityHeight}`);
       if (
         (height > 0 && Math.abs(height - prev.height) >= 2) ||
         Math.abs(width - prev.width) >= 2
@@ -186,7 +192,7 @@ export function PanelPage() {
     // 窄条自身尺寸变化（指标增减）也要触发重算。
     if (minimalRef.current) observer.observe(minimalRef.current);
     return () => observer.disconnect();
-  }, [snapshot, minimal, pickerOpen]);
+  }, [snapshot, minimal, pickerOpen, opacityOpen]);
 
   // 设置到达后同步钉住、透明度与极简模式到窗口；用户改动时写回设置。
   const settings = snapshot?.settings;
@@ -723,7 +729,7 @@ export function PanelPage() {
       ref={contentRef}
       className={cx(
         "flex flex-col p-2 text-ink select-none antialiased",
-        pickerOpen ? "overflow-visible" : "overflow-hidden",
+        pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
       )}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -772,14 +778,14 @@ export function PanelPage() {
         )}
       />
       {/* 内层实体表面：内圆角 = 外圆角 16 - 描边宽 1.5。卡片高度随内容走：
-          头部 + 指标网格 + 活跃会话 + 退出行，底部贴住内容；窗口高度由
-          contentRef 量出后同步（set_panel_height）。筛选弹层打开时去掉
-          overflow-hidden：弹层 absolute 往下超出卡片底部，overflow-hidden
-          会把它裁掉。 */}
+          头部 + 指标网格 + 活跃会话，底部贴住内容；窗口高度由
+          contentRef 量出后同步（set_panel_height）。指标筛选/透明度弹层
+          打开时去掉 overflow-hidden：弹层 absolute 往下超出卡片底部，
+          overflow-hidden 会把它裁掉；窗口同时临时加高装下弹层。 */}
       <div
         className={cx(
           "relative z-10 flex flex-col gap-1 bg-surface rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
-          pickerOpen ? "overflow-visible" : "overflow-hidden",
+          pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
         )}
       >
         {/* 顶部单行拖拽栏（v7 设计）：退出 + MIMI + 引擎 chip + 模型
@@ -895,6 +901,7 @@ export function PanelPage() {
               <AnimatePresence initial={false}>
                 {opacityOpen ? (
                   <motion.div
+                    ref={opacityRef}
                     key="opacity-menu"
                     initial={{ opacity: 0, y: -4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
