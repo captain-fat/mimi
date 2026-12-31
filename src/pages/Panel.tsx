@@ -8,7 +8,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTranslation } from "react-i18next";
 
-import { EngineMark } from "../components/Brand";
 import {
   cx,
   easings,
@@ -22,7 +21,7 @@ import {
   toast,
   type Tone,
 } from "midou-ui";
-import { TrayHeader, TraySessionList } from "../components/PanelTrayParts";
+import { TraySessionList } from "../components/PanelTrayParts";
 import { api, errorMessage } from "../lib/api";
 import {
   displayModel,
@@ -30,7 +29,6 @@ import {
   gb,
   memory,
   rate,
-  stateLabel,
   tokens,
   tokensShort,
 } from "../lib/format";
@@ -562,9 +560,6 @@ export function PanelPage() {
   const kvPercent = kvRate !== null ? `${Math.round(kvRate * 100)}%` : "—";
 
   const statusTone = runtimeStatusTone(runtime?.state);
-  const statusText = engine
-    ? stateLabel(runtime?.state ?? "stopped")
-    : t("common.noEngineInstalled");
   const isPulsing = runtime?.state === "starting" || runtime?.state === "loading";
 
   return (
@@ -606,35 +601,39 @@ export function PanelPage() {
       // 剩余高度全部让给活跃会话列表（列表内部滚动）。
       innerClassName="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden bg-surface p-2.5 shadow-[var(--shadow-card)]"
     >
-        {/* 顶部：引擎徽标 + 状态点 + 模型名 + 控制按钮行。整行是拖拽区
-            （无装饰窗口靠 data-tauri-drag-region 移动）；行内按钮自身可点，
-            不受拖拽影响。 */}
+        {/* 顶部单行拖拽栏（v7 设计）：品牌点 + MIMI + 引擎 chip + 模型
+            chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
+            + JS startDragging 兜底移动）；行内按钮自身可点不受拖拽影响。 */}
         <header className="flex shrink-0 flex-col gap-1.5">
           <div
-            className="flex cursor-grab items-center gap-2 active:cursor-grabbing"
+            className="flex h-[34px] shrink-0 cursor-grab items-center gap-2 active:cursor-grabbing"
             data-tauri-drag-region
             onMouseDown={handleHeaderMouseDown}
           >
-            <TrayHeader
-              brand={
-                engine ? (
-                  <EngineMark
-                    engine={engine.id}
-                    accent={engine.accent}
-                    size={22}
-                    className="rounded-[6px]"
-                  />
-                ) : (
-                  <Icon name="chip" size={18} className="text-ink3" />
-                )
-              }
-              title={engine?.name ?? t("common.noEngineInstalled")}
-              status={statusText}
-              statusTone={statusTone}
-              pulse={isPulsing}
-              subtitle={model ? displayModel(model) : undefined}
-              className="min-w-0 flex-1 !px-0 !py-0"
-            />
+            <span className="h-2 w-2 flex-none rounded-full bg-[var(--accent)]" />
+            <span className="flex-none text-[12px] font-semibold tracking-[0.5px] text-ink2">
+              MIMI
+            </span>
+            {/* 引擎 chip：状态点 + 引擎名 */}
+            <span className="flex min-w-0 flex-none items-center gap-1.5 rounded-full bg-white/7 px-2 py-[3px]">
+              <span
+                className={cx(
+                  "h-1.5 w-1.5 flex-none rounded-full",
+                  isPulsing && "animate-pulse",
+                )}
+                style={{ background: statusToneColor[statusTone] }}
+              />
+              <span className="truncate text-[10.5px] font-semibold text-ink">
+                {engine?.name ?? t("common.noEngineInstalled")}
+              </span>
+            </span>
+            {/* 模型 chip：限宽省略 */}
+            <span className="flex min-w-0 max-w-[150px] items-center rounded-full bg-white/7 px-2 py-[3px]">
+              <span className="truncate text-[10.5px] text-ink2">
+                {model ? displayModel(model) : "—"}
+              </span>
+            </span>
+            <span className="flex-1" />
             {/* 控制簇：指标选择 / 钉住 / 收起 */}
             <div className="relative flex shrink-0 items-center gap-0.5">
               <button
