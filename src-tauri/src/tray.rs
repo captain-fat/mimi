@@ -396,38 +396,58 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         return;
     };
     configure_panel(&panel);
-    // 面板逻辑宽（与 tauri.conf.json 的 panel.width 保持同步）与边距。
+    // 面板逻辑宽/高（与 tauri.conf.json 的 panel.width/height 保持同步）与边距。
     const PANEL_W: f64 = 420.0;
+    const PANEL_H: f64 = 560.0;
     const MARGIN: f64 = 16.0;
-    // 主窗口所在显示器 → 主显示器 → 主窗口原位置。
+    // 主窗口所在显示器 → 主显示器。主窗口可能刚被隐藏，current_monitor
+    // 在隐藏窗口上不可靠，所以先试主窗口、再回落主显示器。
     let monitor = app
         .get_webview_window("main")
         .and_then(|main| main.current_monitor().ok())
         .flatten()
         .or_else(|| app.primary_monitor().ok().flatten());
-    let position = match monitor {
-        Some(monitor) => {
-            // 显示器右上角：物理坐标除以缩放因子换逻辑坐标，再留边距。
-            let scale = monitor.scale_factor();
-            let pos = monitor.position();
-            let size = monitor.size();
-            let x = (pos.x as f64 + size.width as f64) / scale - PANEL_W - MARGIN;
-            let y = pos.y as f64 / scale + MARGIN;
-            tauri::LogicalPosition::new(x.round() as i32, y.round() as i32)
-        }
-        None => app
-            .get_webview_window("main")
-            .and_then(|main| main.outer_position().ok())
-            .map(|pos| tauri::LogicalPosition::new(pos.x, pos.y))
-            .unwrap_or(tauri::LogicalPosition::new(80, 80)),
-    };
-    let _ = panel.set_position(position);
     #[cfg(target_os = "macos")]
     {
+        // NSPanel 被 class swap 后走 AppKit 坐标（左下原点），和托盘路径
+        // position_panel_macos 同一套：setFrameOrigin 直接设窗口位置。
+        use objc2::msg_send;
+        use objc2_app_kit::NSWindow;
+        let (x, y) = match monitor {
+            Some(monitor) => {
+                let scale = monitor.scale_factor();
+                let pos = monitor.position();
+                let size = monitor.size();
+                // 显示器右上角（AppKit 左下原点）：x = 右缘 - 面板宽 - 边距，
+                // y = 顶缘 - 面板高 - 边距。monitor.position/size 是物理像素，
+                // 除以 scale 换 AppKit 点。
+                let right = (pos.x as f64 + size.width as f64) / scale;
+                let top = (pos.y as f64 + size.height as f64) / scale;
+                (right - PANEL_W - MARGIN, top - PANEL_H - MARGIN)
+            }
+            None => (80.0, 80.0),
+        };
+        let Ok(raw) = panel.ns_window() else {
+            let _ = panel.show();
+            let _ = app.emit("panel://visibility", true);
+            return;
+        };
+        if raw.is_null() {
+            let _ = panel.show();
+            let _ = app.emit("panel://visibility", true);
+            return;
+        }
+        let window = unsafe { &*(raw as *const NSWindow) };
+        // setFrameOrigin 参数是 NSPoint（左下原点）。
+        unsafe {
+            let point = objc2_foundation::NSPoint::new(x, y);
+            let _: () = msg_send![window, setFrameOrigin:point];
+        }
         show_panel_macos(&panel);
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = (PANEL_W, PANEL_H);
         let _ = panel.show();
         let _ = panel.set_focus();
     }

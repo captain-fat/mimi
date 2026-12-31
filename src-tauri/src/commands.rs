@@ -1985,11 +1985,12 @@ pub fn toggle_floating_panel(app: tauri::AppHandle) {
         let _ = app.emit("panel://visibility", false);
         return;
     }
-    // 主窗口可见 → 隐藏主窗口，显示面板。
+    // 主窗口可见 → 先显示面板再隐藏主窗口：app 短暂没有可见窗口时
+    // NSPanel 的 orderFrontRegardless 可能不生效，先让面板上屏再收主窗。
+    crate::tray::show_panel_from_main(&app);
     if let Some(window) = &main {
         let _ = window.hide();
     }
-    crate::tray::show_panel_from_main(&app);
 }
 
 /// 悬浮窗钉住开关：写入设置并广播，面板窗口据此决定是否跳过失焦隐藏。
