@@ -831,6 +831,12 @@ export function PanelPage() {
           "relative z-10 flex flex-col gap-1 rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
           pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
         )}
+        // 整张卡片都是拖拽区：指标网格、卡片背景、会话区按住即可移动
+        // 面板（此前只有头部行能拖）。按钮/输入控件在 mousedown 里排除，
+        // 点击不受影响；data-panel-hit 让 hitTest 放行，WKWebView 才能收到
+        // 按下事件走 JS startDragging。
+        data-panel-hit
+        onMouseDown={handleHeaderMouseDown}
         // 背景按透明度挡位调淡（感知曲线调实）：窗口透明，桌面从表面色
         // 后透出；文字与图标不随挡位变，保持锐利。
         style={{
@@ -846,8 +852,6 @@ export function PanelPage() {
           <div
             className="flex h-[34px] shrink-0 cursor-grab items-center gap-2 active:cursor-grabbing"
             data-tauri-drag-region
-            data-panel-hit
-            onMouseDown={handleHeaderMouseDown}
           >
             {/* 退出按钮：从底部独占一行移到左上角 MIMI 左侧，省一行空间。
                 拖拽区内的按钮自身可点（handleHeaderMouseDown 已排除 button）。 */}
