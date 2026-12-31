@@ -769,11 +769,14 @@ export function PanelPage() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 rounded-[16px] bg-line-strong/75"
       />
+      {/* 运行时叠的主题色环：做成透明填充 + 1.5px 边框的真环——
+          卡片背景半透明（透明度挡位）后，整块填充的环会从卡片中间
+          透出来把整张卡染成橙色。 */}
       <span
         aria-hidden="true"
         className={cx(
-          "pointer-events-none absolute inset-0 rounded-[16px] bg-[var(--accent-line)] transition-opacity duration-300",
-          running ? "opacity-100" : "opacity-0",
+          "pointer-events-none absolute inset-0 rounded-[16px] border-[1.5px] border-transparent transition-colors duration-300",
+          running && "border-[color:var(--accent-line)]",
         )}
       />
       {/* 内层实体表面：内圆角 = 外圆角 16 - 描边宽 1.5。卡片高度随内容走：
