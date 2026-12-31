@@ -387,8 +387,18 @@ pub fn run() {
     app.run(|app_handle, event| {
         match event {
             // 点 Dock 图标唤回应用：窗口收进托盘后没有可见窗口，这里重新显示。
+            // 悬浮面板可见时不弹主窗口，只把面板带到前面（面板是非激活
+            // NSPanel，show/orderFrontRegardless 即可，不抢主窗口焦点）。
             tauri::RunEvent::Reopen { .. } => {
-                if let Some(window) = app_handle.get_webview_window("main") {
+                let panel_visible = app_handle
+                    .get_webview_window("panel")
+                    .and_then(|window| window.is_visible().ok())
+                    .unwrap_or(false);
+                if panel_visible {
+                    if let Some(panel) = app_handle.get_webview_window("panel") {
+                        let _ = panel.show();
+                    }
+                } else if let Some(window) = app_handle.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.unminimize();
                     let _ = window.set_focus();
