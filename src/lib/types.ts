@@ -62,6 +62,12 @@ export interface Settings {
   inputPrice: number;
   outputPrice: number;
   cacheDiscount: number;
+  /// 悬浮窗钉住：常驻置顶、失焦不隐藏。
+  panelPinned: boolean;
+  /// 悬浮窗显示的指标键集合；空 = 默认集。
+  panelMetrics: string[];
+  /// 悬浮窗透明度（0.3–1.0）。
+  panelOpacity: number;
   activeVoiceId: string | null;
   speechStyle: string;
 }

@@ -34,5 +34,6 @@ export default {
   copy: "Copy",
   copied: "Copied",
   attachment: "Attachment",
+  toggleFloating: "Toggle floating panel",
   // ToastHost.tsx
 };

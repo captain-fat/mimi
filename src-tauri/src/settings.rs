@@ -82,6 +82,21 @@ pub struct Settings {
     pub output_price: f64,
     #[serde(default)]
     pub cache_discount: f64,
+    /// 悬浮窗钉住：true 时面板常驻置顶、失焦不隐藏；false 时维持菜单栏
+    /// 临时面板行为（失焦即收起）。置顶开关本身由窗口运行时控制，这里只
+    /// 记住用户的选择。
+    #[serde(default)]
+    pub panel_pinned: bool,
+    /// 悬浮窗显示的指标集合（键与前端 PANEL_METRICS 一致）。空数组 = 用默认集。
+    #[serde(default)]
+    pub panel_metrics: Vec<String>,
+    /// 悬浮窗透明度（0.3–1.0）。越界值在 clamp 里收拢。
+    #[serde(default = "default_panel_opacity")]
+    pub panel_opacity: f64,
+}
+
+fn default_panel_opacity() -> f64 {
+    1.0
 }
 
 impl Default for Settings {
@@ -121,6 +136,9 @@ impl Default for Settings {
             input_price: 0.0,
             output_price: 0.0,
             cache_discount: 0.0,
+            panel_pinned: false,
+            panel_metrics: Vec::new(),
+            panel_opacity: 1.0,
         }
     }
 }
@@ -256,6 +274,12 @@ impl Settings {
             .map(str::trim)
             .filter(|id| !id.is_empty())
             .map(ToString::to_string);
+        // 悬浮窗透明度限在 0.3–1.0；NaN 归 1.0。
+        self.panel_opacity = if self.panel_opacity.is_finite() {
+            self.panel_opacity.clamp(0.3, 1.0)
+        } else {
+            1.0
+        };
     }
 }
 

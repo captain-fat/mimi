@@ -10,9 +10,14 @@ import { useTranslation } from "react-i18next";
 import { EngineMark } from "../components/Brand";
 import {
   copyText,
+  cx,
   easings,
   GlowFrame,
   Icon,
+  MarqueeText,
+  Pill,
+  PulseDot,
+  springs,
   Spinner,
   toast,
   type Tone,
@@ -21,15 +26,13 @@ import {
   TrayActionButton,
   TrayActionGrid,
   TrayHeader,
-  TrayMetricTile,
   TraySessionList,
-  TraySessionRow,
-  TrayTrendCard,
 } from "../components/PanelTrayParts";
 import { api, errorMessage } from "../lib/api";
 import { isImageModel } from "../lib/capabilities";
 import {
   displayModel,
+  duration,
   gb,
   memory,
   rate,
@@ -39,16 +42,32 @@ import {
 } from "../lib/format";
 import {
   appendSeriesPoint,
+  estimateSavings,
   useAnimatedNumber,
   useDocumentVisible,
   useNowTick,
   useStabilizedLiveRate,
 } from "../lib/overviewMetrics";
+import {
+  PANEL_METRIC_ORDER,
+  resolvePanelMetrics,
+  type PanelMetricKey,
+} from "../lib/panelMetrics";
 import type { EngineView, MetricsSnapshot, RateSample } from "../lib/types";
 import { useApp } from "../store";
 import { buildActiveRows, type ActiveRow } from "./Overview";
 
 const POLL_MS = 1000;
+
+/// 相位点颜色：与 PanelTrayParts 的 statusToneColor 同口径（那里未导出）。
+const statusToneColor: Record<Tone, string> = {
+  neutral: "var(--ink3)",
+  accent: "var(--accent-fill)",
+  good: "var(--good)",
+  bad: "var(--bad)",
+  warn: "var(--warn)",
+  info: "var(--info)",
+};
 
 const EMPTY_METRICS: MetricsSnapshot = {
   recent: [],
@@ -116,6 +135,62 @@ export function PanelPage() {
   const prefillValueRef = useRef<number | null>(null);
   const lastRefreshRef = useRef(0);
   const copyTimerRef = useRef<number | null>(null);
+  // 悬浮窗专属状态：钉住、透明度、指标选择弹层、系统读数（CPU/GPU/温度）。
+  const [pinned, setPinned] = useState(false);
+  const [opacity, setOpacity] = useState(1);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [systemReadings, setSystemReadings] = useState<{
+    cpuUsage: number | null;
+    gpuUsage: number | null;
+    cpuTempC: number | null;
+    gpuTempC: number | null;
+  } | null>(null);
+
+  // 设置到达后同步钉住与透明度到窗口；用户改动时写回设置。
+  const settings = snapshot?.settings;
+  useEffect(() => {
+    if (!settings) return;
+    setPinned(settings.panelPinned);
+    setOpacity(settings.panelOpacity);
+  }, [settings]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    void api.setPanelOpacity(opacity).catch(() => undefined);
+  }, [opacity]);
+
+  const handleTogglePin = useCallback(() => {
+    setPinned((prev) => {
+      const next = !prev;
+      void api.setPanelPinned(next).catch(() => undefined);
+      return next;
+    });
+  }, []);
+
+  const handleMetricToggle = useCallback(
+    (key: PanelMetricKey, on: boolean) => {
+      if (!settings) return;
+      const current = resolvePanelMetrics(settings.panelMetrics);
+      const next = on
+        ? [...current, key]
+        : current.filter((item) => item !== key);
+      void api
+        .updateSettings({ ...settings, panelMetrics: next })
+        .catch(() => undefined);
+    },
+    [settings],
+  );
+
+  const handleOpacityChange = useCallback(
+    (value: number) => {
+      setOpacity(value);
+      if (!settings) return;
+      void api
+        .updateSettings({ ...settings, panelOpacity: value })
+        .catch(() => undefined);
+    },
+    [settings],
+  );
 
   // 面板每次显示（窗口获得焦点或从隐藏变为可见）都重新拉取 snapshot 与
   // 米器，打开时看到的不是上次隐藏前的旧数字。
@@ -177,6 +252,15 @@ export function PanelPage() {
         // 瞬时探测失败无害；保留上一份读数。
       }
     };
+    // CPU/GPU 占用与温度：只在选中了对应指标时才轮询，避免无关开销。
+    const tickSystem = async () => {
+      try {
+        const next = await api.systemMetrics();
+        if (alive) setSystemReadings(next);
+      } catch {
+        // 探测失败保留上一份读数。
+      }
+    };
     void tickMetrics();
     void tickMemory();
     if (!visible) {
@@ -187,7 +271,9 @@ export function PanelPage() {
     const timer = window.setInterval(() => {
       void tickMetrics();
       void tickMemory();
+      void tickSystem();
     }, POLL_MS);
+    void tickSystem();
     return () => {
       alive = false;
       window.clearInterval(timer);
@@ -198,7 +284,13 @@ export function PanelPage() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.key !== "Escape") return;
       event.preventDefault();
-      hidePanel();
+      // 与 ✕ 按钮同一套状态机：收起面板并回主窗口；非 Tauri 预览环境
+      // 没有窗口可切，回落为单纯隐藏。
+      if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        void api.toggleFloatingPanel().catch(() => hidePanel());
+      } else {
+        hidePanel();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -391,13 +483,50 @@ export function PanelPage() {
     return { rate: Math.min(1, cached / prompt), source: "recent" };
   }, [running, runtime?.cacheHitRate, live.recent]);
 
+  // 已节省：与概览卡同一公式（usage.days 累计 × 三价）。
+  const savingsInfo = useMemo(() => {
+    const settings = snapshot?.settings;
+    const totals = Object.values(live.usage.days).reduce(
+      (sum, day) => ({
+        prompt: sum.prompt + day.promptTokens,
+        cached: sum.cached + Math.min(day.cachedTokens ?? 0, day.promptTokens),
+        completion: sum.completion + day.completionTokens,
+      }),
+      { prompt: 0, cached: 0, completion: 0 },
+    );
+    const inputPrice = settings?.inputPrice ?? 0;
+    const outputPrice = settings?.outputPrice ?? 0;
+    const cacheDiscount = settings?.cacheDiscount ?? 0;
+    const pricesSet = inputPrice > 0 || outputPrice > 0;
+    const yuan = estimateSavings(
+      totals.prompt,
+      totals.cached,
+      totals.completion,
+      inputPrice,
+      outputPrice,
+      cacheDiscount,
+    );
+    return {
+      pricesSet,
+      yuan,
+      totalTokens: totals.prompt + totals.completion,
+    };
+  }, [live.usage.days, snapshot?.settings]);
+
+  // 选中指标集合：设置空数组回落默认。
+  const selectedMetrics = useMemo(
+    () => resolvePanelMetrics(snapshot?.settings?.panelMetrics),
+    [snapshot?.settings?.panelMetrics],
+  );
+
   const gatewayBase =
     snapshot?.gateway.baseUrl ||
     `http://127.0.0.1:${snapshot?.settings.gatewayPort ?? 9000}/v1`;
 
   const handleShowMain = () => {
     setActionError(null);
-    void invoke("show_main_window").catch((error) =>
+    // 面板可见时走切换命令：收起面板并回主窗口（与顶栏按钮同一套状态机）。
+    void api.toggleFloatingPanel().catch((error) =>
       setActionError(errorMessage(error)),
     );
   };
@@ -533,27 +662,102 @@ export function PanelPage() {
       // 剩余高度全部让给活跃会话列表（列表内部滚动）。
       innerClassName="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden bg-surface p-2.5 shadow-[var(--shadow-card)]"
     >
-        {/* 顶部：引擎徽标 + 状态点 + 滚动模型名 */}
-        <header className="flex shrink-0 flex-col gap-2">
-          <TrayHeader
-            brand={
-              engine ? (
-                <EngineMark
-                  engine={engine.id}
-                  accent={engine.accent}
-                  size={24}
-                  className="rounded-[7px]"
-                />
-              ) : (
-                <Icon name="chip" size={20} className="text-ink3" />
-              )
-            }
-            title={engine?.name ?? t("common.noEngineInstalled")}
-            status={statusText}
-            statusTone={statusTone}
-            pulse={isPulsing}
-            subtitle={model ? displayModel(model) : undefined}
-          />
+        {/* 顶部：引擎徽标 + 状态点 + 模型名 + 控制按钮行。整行是拖拽区
+            （无装饰窗口靠 data-tauri-drag-region 移动）；行内按钮自身可点，
+            不受拖拽影响。 */}
+        <header className="flex shrink-0 flex-col gap-1.5">
+          <div
+            className="flex cursor-grab items-center gap-2 active:cursor-grabbing"
+            data-tauri-drag-region
+          >
+            <TrayHeader
+              brand={
+                engine ? (
+                  <EngineMark
+                    engine={engine.id}
+                    accent={engine.accent}
+                    size={22}
+                    className="rounded-[6px]"
+                  />
+                ) : (
+                  <Icon name="chip" size={18} className="text-ink3" />
+                )
+              }
+              title={engine?.name ?? t("common.noEngineInstalled")}
+              status={statusText}
+              statusTone={statusTone}
+              pulse={isPulsing}
+              subtitle={model ? displayModel(model) : undefined}
+              className="min-w-0 flex-1 !px-0 !py-0"
+            />
+            {/* 控制簇：指标选择 / 钉住 / 收起 */}
+            <div className="relative flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                title={t("panel.pickMetrics")}
+                aria-label={t("panel.pickMetrics")}
+                onClick={() => setPickerOpen((open) => !open)}
+                className={cx(
+                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
+                  pickerOpen && "bg-white/10 text-ink",
+                )}
+              >
+                <Icon name="filter" size={12} />
+              </button>
+              <button
+                type="button"
+                title={pinned ? t("panel.unpin") : t("panel.pin")}
+                aria-label={pinned ? t("panel.unpin") : t("panel.pin")}
+                aria-pressed={pinned}
+                onClick={handleTogglePin}
+                className={cx(
+                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
+                  pinned && "bg-accent/15 text-accent",
+                )}
+              >
+                <Icon name="pin" size={12} />
+              </button>
+              <button
+                type="button"
+                title={t("panel.hidePanel")}
+                aria-label={t("panel.hidePanel")}
+                onClick={handleShowMain}
+                className="flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
+              >
+                <Icon name="close" size={12} />
+              </button>
+              {/* 指标选择弹层 */}
+              <AnimatePresence initial={false}>
+                {pickerOpen ? (
+                  <motion.div
+                    key="metric-picker"
+                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.14, ease: easings.out }}
+                    className="absolute right-0 top-7 z-30 w-[150px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
+                  >
+                    {PANEL_METRIC_ORDER.map((key) => (
+                      <label
+                        key={key}
+                        className="flex cursor-pointer items-center gap-2 rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedMetrics.includes(key)}
+                          onChange={(event) =>
+                            handleMetricToggle(key, event.target.checked)
+                          }
+                          className="h-3 w-3 accent-[var(--accent)]"
+                        />
+                        {t(`panel.metricNames.${key}`)}
+                      </label>
+                    ))}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </div>
+          </div>
 
           <TrayActionGrid cols={2} className="gap-1">
             <TrayActionButton
@@ -601,113 +805,35 @@ export function PanelPage() {
           </AnimatePresence>
         </header>
 
-        {/* 解码速率：独占一行，流体面积波 */}
-        <TrayTrendCard
-          compact
-          height={28}
-          icon="pulse"
-          title={t("overview.decodeRate")}
-          badge={decode.isLive ? t("overview.live") : undefined}
-          live={decode.isLive}
-          value={animatedDecode ? rate(animatedDecode) : "—"}
-          valueMuted={!animatedDecode}
-          unit={animatedDecode ? "tok/s" : undefined}
-          data={contiguousRateSeries(live.samples)}
-          className="shrink-0"
-        />
-
-        {/* 预填速率 / 上下文 / 内存 / KV 缓存：2×2 紧凑磁贴 */}
-        <div className="grid shrink-0 grid-cols-2 gap-1">
-          <TrayMetricTile
-            compact
-            icon="bolt"
-            title={t("overview.prefillRate")}
-            badge={prefill.isLive ? t("overview.live") : undefined}
-            live={prefill.isLive}
-            value={animatedPrefill ? rate(animatedPrefill) : "—"}
-            valueMuted={!animatedPrefill}
-            unit={animatedPrefill ? "tok/s" : undefined}
-            detail={
-              prefill.pendingTokens > 0
-                ? t("overview.pendingTokens", {
-                    count: tokens(prefill.pendingTokens),
-                  })
-                : undefined
-            }
-            sparkline={{
-              data: contiguousRateSeries(prefillSeries),
-              live: prefill.isLive,
-              height: 22,
-            }}
-          />
-          <TrayMetricTile
-            compact
-            icon="book"
-            title={t("overview.contextUsage")}
-            value={
-              contextUsed > 0
-                ? tokens(contextUsed)
-                : ceiling
-                  ? "0"
-                  : "—"
-            }
-            valueMuted={!ceiling && contextUsed <= 0}
-            detail={
-              ceiling
-                ? `/ ${tokensShort(ceiling)}`
-                : contextUsed > 0
-                  ? "tokens"
-                  : t("overview.unoccupied")
-            }
-            ring={{
-              value: ceiling ? ctxShare * 100 : 0,
-              tone: "auto",
-              label: ctxPercent,
-              muted: !ceiling,
-            }}
-          />
-          <TrayMetricTile
-            compact
-            icon="chip"
-            title={t("overview.memoryUsage")}
-            value={systemMemory ? memory(systemMemory.usedBytes) : "—"}
-            valueMuted={!systemMemory}
-            detail={
-              running && engineMemoryBytes
-                ? t("overview.engineMemoryUsage", {
-                    value: memory(engineMemoryBytes),
-                  })
-                : totalMem > 0
-                  ? `/ ${gb(totalMem)}`
-                  : t("overview.unoccupied")
-            }
-            ring={{
-              value: memoryFraction * 100,
-              tone: "auto",
-              label: memoryPercent,
-              muted: !(systemMemory && totalMem > 0),
-            }}
-          />
-          <TrayMetricTile
-            compact
-            icon="spark"
-            title={t("overview.kvCache")}
-            value={kvPercent}
-            valueMuted={kvRate === null}
-            detail={
-              cacheHitInfo.source === "engine"
-                ? t("overview.kvEngineLive")
-                : cacheHitInfo.source === "recent"
-                  ? t("overview.kvRecentAvg")
-                  : t("overview.kvNoData")
-            }
-            ring={{
-              value: (kvRate ?? 0) * 100,
-              tone: "accent",
-              label: kvPercent,
-              muted: kvRate === null,
-            }}
-          />
+        {/* 指标网格：3 列自动换行，选中指标一屏全显，不横向滚动 */}
+        <div className="grid shrink-0 grid-cols-3 gap-1.5">
+          {selectedMetrics.map((key) => (
+            <PanelMetricTile
+              key={key}
+              metricKey={key}
+              label={t(`panel.metricNames.${key}`)}
+              prefill={prefill}
+              decode={decode}
+              animatedPrefill={animatedPrefill}
+              animatedDecode={animatedDecode}
+              prefillSeries={contiguousRateSeries(prefillSeries)}
+              decodeSeries={contiguousRateSeries(live.samples)}
+              contextUsed={contextUsed}
+              ceiling={ceiling}
+              ctxShare={ctxShare}
+              ctxPercent={ctxPercent}
+              systemMemory={systemMemory}
+              engineMemoryBytes={engineMemoryBytes}
+              totalMem={totalMem}
+              memoryFraction={memoryFraction}
+              memoryPercent={memoryPercent}
+              kvRate={kvRate}
+              kvPercent={kvPercent}
+              kvSource={cacheHitInfo.source}
+              savings={savingsInfo}
+              systemReadings={systemReadings}
+            />
+          ))}
         </div>
 
         {/* 活跃会话：占满卡片剩余高度并内部滚动（卡片本身不滚动），
@@ -745,6 +871,25 @@ export function PanelPage() {
             />
           ))}
         </TraySessionList>
+
+        {/* 底部工具条：透明度滑杆 */}
+        <div className="flex shrink-0 items-center gap-2 px-1 pt-1">
+          <span className="shrink-0 text-[10px] text-ink3">{t("panel.opacity")}</span>
+          <input
+            type="range"
+            min={30}
+            max={100}
+            value={Math.round(opacity * 100)}
+            onChange={(event) =>
+              handleOpacityChange(Number(event.target.value) / 100)
+            }
+            className="h-[3px] flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ink"
+            aria-label={t("panel.opacity")}
+          />
+          <span className="num w-8 shrink-0 text-right text-[10px] text-ink3">
+            {Math.round(opacity * 100)}%
+          </span>
+        </div>
       </GlowFrame>
           </motion.div>
         )}
@@ -782,28 +927,387 @@ function PanelSessionItem({
       : row.phase === "decode"
         ? "overview.phaseDecode"
         : "overview.phaseQueued";
-  // A queued row has generated nothing yet; its owed prompt is the useful
-  // meta until the engine starts it.
-  const metaLeft =
-    row.phase === "queued" && row.owedTokens !== null && row.owedTokens > 0
-      ? t("overview.queuedOwed", { tokens: tokens(row.owedTokens) })
-      : t("overview.generated", { tokens: tokens(row.tokens) });
+  const phaseTone: Tone =
+    row.phase === "prefill" ? "info" : row.phase === "decode" ? "good" : "neutral";
+
+  // 第二行：数据文案 + 进度条 + 速率/首字（或倒计时）。
+  // 预填：实体进度条按比例推进 + 剩余倒计时；解码：绿色满格静止；
+  // 排队：灰色流动条。
+  let dataText: string;
+  let barHtml: React.ReactNode;
+  let statsHtml: React.ReactNode;
+  if (row.phase === "queued") {
+    dataText =
+      row.owedTokens !== null && row.owedTokens > 0
+        ? t("panel.sessionOwed", { count: tokens(row.owedTokens) })
+        : t("panel.sessionWaiting");
+    barHtml = (
+      <span className="relative h-[4px] flex-1 overflow-hidden rounded-full bg-white/8">
+        <span
+          className="animate-indeterminate absolute inset-y-0 left-0 w-[28%] rounded-full"
+          style={{ background: "color-mix(in oklab, var(--ink3) 56%, transparent)" }}
+        />
+      </span>
+    );
+    statsHtml = (
+      <span className="num shrink-0 font-mono text-[10.5px] font-medium text-ink3/65">
+        —
+      </span>
+    );
+  } else if (row.phase === "prefill") {
+    const share =
+      row.prefillShare !== null ? row.prefillShare : row.promptProcessed !== null && row.promptTokens ? row.promptProcessed / row.promptTokens : null;
+    dataText =
+      row.promptProcessed !== null && row.promptTokens
+        ? t("panel.sessionProgress", {
+            done: tokens(row.promptProcessed),
+            total: tokens(row.promptTokens),
+          })
+        : t("overview.prefilling");
+    barHtml = (
+      <span className="h-[4px] flex-1 overflow-hidden rounded-full bg-white/8">
+        <span
+          className="block h-full rounded-full transition-[width] duration-300"
+          style={{
+            width: `${Math.max(2, (share ?? 0) * 100)}%`,
+            background: "var(--info)",
+          }}
+        />
+      </span>
+    );
+    statsHtml = (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <span className="num font-mono text-[10.5px] font-semibold text-ink2">
+          {animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—"}
+        </span>
+        {row.prefillRemaining !== null ? (
+          <span className="num text-[10.5px] text-ink3">
+            {t("panel.sessionRemaining", { time: duration(row.prefillRemaining) })}
+          </span>
+        ) : null}
+      </span>
+    );
+  } else {
+    dataText = t("panel.sessionGenerated", { count: tokens(row.tokens) });
+    barHtml = (
+      <span className="h-[4px] flex-1 overflow-hidden rounded-full bg-white/8">
+        <span
+          className="block h-full rounded-full"
+          style={{ width: "100%", background: "var(--good)" }}
+        />
+      </span>
+    );
+    statsHtml = (
+      <span className="flex shrink-0 items-center gap-1.5">
+        <span className="num font-mono text-[10.5px] font-semibold text-ink2">
+          {animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—"}
+        </span>
+        {row.firstTokenSeconds !== null ? (
+          <span className="num text-[10.5px] text-ink3">
+            {t("panel.sessionFirstToken", { time: duration(row.firstTokenSeconds) })}
+          </span>
+        ) : null}
+      </span>
+    );
+  }
+
   return (
-    <TraySessionRow
-      phase={t(phaseKey)}
-      phaseTone={
-        row.phase === "prefill"
-          ? "info"
-          : row.phase === "decode"
-            ? "good"
-            : "neutral"
-      }
-      model={displayModel(row.model)}
-      metaLeft={metaLeft}
-      metaRight={animatedSpeed ? `${rate(animatedSpeed)} tok/s` : "—"}
-      metaRightMuted={!animatedSpeed}
-      onStop={row.cancellable ? () => onStop(row.id) : undefined}
-      stopLabel={t("overview.stopRequest")}
-    />
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, height: 0, scale: 0.96, transition: { duration: 0.16 } }}
+      transition={springs.snappy}
+      className="group/sess flex shrink-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 shadow-[var(--shadow-control)]"
+    >
+      <div className="min-w-0 flex-1">
+        {/* 第一行：脉冲点 + 相位 pill + 名称（有标题显标题，无标题显模型名） */}
+        <div className="flex items-center gap-1.5">
+          <PulseDot
+            size={5.5}
+            color={statusToneColor[phaseTone]}
+            active={row.phase !== "queued"}
+          />
+          <Pill tone={phaseTone} className="!h-[18px] !px-1.5 !text-[10px]">
+            {t(phaseKey)}
+          </Pill>
+          <MarqueeText
+            text={row.threadTitle ?? displayModel(row.model)}
+            className="min-w-0 flex-1 font-mono text-[11.5px] font-medium text-ink"
+          />
+        </div>
+        {/* 第二行：数据 + 进度条 + 速率/首字 */}
+        <div className="mt-1 flex items-center gap-2 pl-3">
+          <span className="num shrink-0 text-[10.5px] text-ink3">{dataText}</span>
+          {barHtml}
+          {statsHtml}
+        </div>
+      </div>
+      {row.cancellable ? (
+        <button
+          type="button"
+          aria-label={t("overview.stopRequest")}
+          title={t("overview.stopRequest")}
+          onClick={() => onStop(row.id)}
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
+        >
+          <Icon name="stop" size={11} weight="fill" />
+        </button>
+      ) : null}
+    </motion.div>
+  );
+}
+
+/// 悬浮窗指标磁贴：3 列网格里的一格。速率类带迷你曲线，占用类带进度条，
+/// 温度超 85°C 变黄。数据全部由 PanelPage 算好传入，本组件只负责呈现。
+function PanelMetricTile({
+  metricKey,
+  label,
+  prefill,
+  decode,
+  animatedPrefill,
+  animatedDecode,
+  prefillSeries,
+  decodeSeries,
+  contextUsed,
+  ceiling,
+  ctxShare,
+  ctxPercent,
+  systemMemory,
+  engineMemoryBytes,
+  totalMem,
+  memoryFraction,
+  memoryPercent,
+  kvRate,
+  kvPercent,
+  kvSource,
+  savings,
+  systemReadings,
+}: {
+  metricKey: PanelMetricKey;
+  label: string;
+  prefill: { value: number | null; isLive: boolean; pendingTokens: number };
+  decode: { value: number | null; isLive: boolean };
+  animatedPrefill: number | null;
+  animatedDecode: number | null;
+  prefillSeries: number[];
+  decodeSeries: number[];
+  contextUsed: number;
+  ceiling: number | null;
+  ctxShare: number;
+  ctxPercent: string;
+  systemMemory: { usedBytes: number; totalBytes: number } | null;
+  engineMemoryBytes: number | null;
+  totalMem: number;
+  memoryFraction: number;
+  memoryPercent: string;
+  kvRate: number | null;
+  kvPercent: string;
+  kvSource: "engine" | "recent" | null;
+  savings: { pricesSet: boolean; yuan: number; totalTokens: number };
+  systemReadings: {
+    cpuUsage: number | null;
+    gpuUsage: number | null;
+    cpuTempC: number | null;
+    gpuTempC: number | null;
+  } | null;
+}) {
+  const { t } = useTranslation();
+
+  const tileClass =
+    "min-w-0 rounded-[11px] border border-line bg-well/50 px-2.5 py-2 dark:bg-white/[0.035]";
+  const labelClass = "truncate text-[10px] text-ink3";
+  const valueClass =
+    "num mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-[-0.02em]";
+  const unitClass = "ml-0.5 text-[9.5px] font-normal text-ink3";
+  const subClass = "mt-0.5 truncate text-[9.5px] text-ink3";
+  const barClass =
+    "mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-white/8";
+
+  let body: React.ReactNode;
+  switch (metricKey) {
+    case "prefill":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, prefill.isLive ? "text-accent" : "text-ink")}>
+            {animatedPrefill ? rate(animatedPrefill) : "—"}
+            {animatedPrefill ? <span className={unitClass}>tok/s</span> : null}
+          </div>
+          <Sparkline data={prefillSeries} live={prefill.isLive} height={18} />
+        </>
+      );
+      break;
+    case "decode":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, "text-ink")}>
+            {animatedDecode ? rate(animatedDecode) : "—"}
+            {animatedDecode ? <span className={unitClass}>tok/s</span> : null}
+          </div>
+          <Sparkline data={decodeSeries} live={decode.isLive} height={18} />
+        </>
+      );
+      break;
+    case "context":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, "text-ink")}>
+            {contextUsed > 0 ? tokens(contextUsed) : ceiling ? "0" : "—"}
+            {ceiling ? (
+              <span className={unitClass}>/ {tokensShort(ceiling)}</span>
+            ) : null}
+          </div>
+          <div className={barClass}>
+            <div
+              className="h-full rounded-full bg-[var(--info)] transition-[width] duration-300"
+              style={{ width: `${Math.max(2, ctxShare * 100)}%` }}
+            />
+          </div>
+          <div className={subClass}>{ceiling ? ctxPercent : t("overview.unoccupied")}</div>
+        </>
+      );
+      break;
+    case "memory":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, "text-ink")}>
+            {systemMemory ? memory(systemMemory.usedBytes) : "—"}
+            {totalMem > 0 ? <span className={unitClass}>/ {gb(totalMem)}</span> : null}
+          </div>
+          <div className={barClass}>
+            <div
+              className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
+              style={{ width: `${Math.max(2, memoryFraction * 100)}%` }}
+            />
+          </div>
+          <div className={subClass}>
+            {systemMemory
+              ? engineMemoryBytes !== null
+                ? t("overview.engineMemoryUsage", { value: memory(engineMemoryBytes) })
+                : memoryPercent
+              : t("overview.unoccupied")}
+          </div>
+        </>
+      );
+      break;
+    case "kv":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, kvRate !== null ? "text-good" : "text-ink3")}>
+            {kvPercent}
+          </div>
+          <div className={subClass}>
+            {kvSource === "engine"
+              ? t("overview.kvEngineLive")
+              : kvSource === "recent"
+                ? t("overview.kvRecentAvg")
+                : t("overview.kvNoData")}
+          </div>
+        </>
+      );
+      break;
+    case "savings":
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, savings.pricesSet ? "text-good" : "text-ink3")}>
+            {savings.pricesSet ? `¥${savings.yuan.toFixed(2)}` : "—"}
+          </div>
+          <div className={subClass}>
+            {savings.pricesSet
+              ? `${tokens(savings.totalTokens)} tok`
+              : t("overview.savingsNeedPrice")}
+          </div>
+        </>
+      );
+      break;
+    case "cpu":
+    case "gpu": {
+      const usage = metricKey === "cpu" ? systemReadings?.cpuUsage : systemReadings?.gpuUsage;
+      const hot = usage !== null && usage !== undefined && usage > 80;
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, usage === null || usage === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
+            {usage ?? "—"}
+            {usage !== null && usage !== undefined ? <span className={unitClass}>%</span> : null}
+          </div>
+          <div className={barClass}>
+            <div
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.max(2, usage ?? 0)}%`,
+                background: hot ? "var(--warn)" : "var(--accent)",
+              }}
+            />
+          </div>
+        </>
+      );
+      break;
+    }
+    case "cpuTemp":
+    case "gpuTemp": {
+      const temp = metricKey === "cpuTemp" ? systemReadings?.cpuTempC : systemReadings?.gpuTempC;
+      const hot = temp !== null && temp !== undefined && temp > 85;
+      body = (
+        <>
+          <div className={labelClass}>{label}</div>
+          <div className={cx(valueClass, temp === null || temp === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
+            {temp !== null && temp !== undefined ? Math.round(temp) : "—"}
+            {temp !== null && temp !== undefined ? <span className={unitClass}>°C</span> : null}
+          </div>
+        </>
+      );
+      break;
+    }
+  }
+
+  return <div className={tileClass}>{body}</div>;
+}
+
+/// 迷你速率曲线：与 TrayMetricTile 的 sparkline 同一口径，点按下标均匀铺开。
+function Sparkline({
+  data,
+  live,
+  height,
+}: {
+  data: number[];
+  live: boolean;
+  height: number;
+}) {
+  if (data.length < 2) {
+    return <div style={{ height }} />;
+  }
+  const max = Math.max(...data, 0.001);
+  const points = data
+    .map((value, index) => {
+      const x = (index / (data.length - 1)) * 100;
+      const y = height - 2 - (value / max) * (height - 4);
+      return `${x},${y}`;
+    })
+    .join(" ");
+  return (
+    <svg
+      viewBox={`0 0 100 ${height}`}
+      preserveAspectRatio="none"
+      className="mt-1 block w-full"
+      style={{ height }}
+      aria-hidden="true"
+    >
+      <polyline
+        points={points}
+        fill="none"
+        stroke={live ? "var(--accent)" : "var(--ink3)"}
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        opacity={live ? 0.9 : 0.5}
+      />
+    </svg>
   );
 }

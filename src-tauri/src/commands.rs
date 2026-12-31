@@ -1962,6 +1962,76 @@ pub fn show_main_window(app: tauri::AppHandle) {
     }
 }
 
+/// 悬浮窗切换：主窗口可见时隐藏主窗口并显示面板；面板可见时隐藏面板并
+/// 显示主窗口。顶栏按钮与托盘图标共用这一套状态机。
+#[tauri::command]
+pub fn toggle_floating_panel(app: tauri::AppHandle) {
+    use tauri::Emitter;
+    let main = app.get_webview_window("main");
+    let panel = app.get_webview_window("panel");
+    let panel_visible = panel
+        .as_ref()
+        .and_then(|window| window.is_visible().ok())
+        .unwrap_or(false);
+    if panel_visible {
+        // 面板可见 → 收起面板，回到主窗口。
+        if let Some(window) = &panel {
+            let _ = window.hide();
+        }
+        if let Some(window) = &main {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        let _ = app.emit("panel://visibility", false);
+        return;
+    }
+    // 主窗口可见 → 隐藏主窗口，显示面板。
+    if let Some(window) = &main {
+        let _ = window.hide();
+    }
+    crate::tray::show_panel_from_main(&app);
+}
+
+/// 悬浮窗钉住开关：写入设置并广播，面板窗口据此决定是否跳过失焦隐藏。
+#[tauri::command]
+pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
+    let mut settings = state.settings.read().value.clone();
+    settings.panel_pinned = pinned;
+    let saved = {
+        let mut store = state.settings.write();
+        store.update(settings)?
+    };
+    state.emit("settings://changed", saved.clone());
+    Ok(())
+}
+
+/// 悬浮窗透明度：Tauri 2.13 的 WebviewWindow 没有 set_opacity，macOS 侧
+/// 直接拿 NSWindow 指针设 alphaValue（与 tray.rs 的 ns_window 同口径）。
+#[tauri::command]
+pub fn set_panel_opacity(app: tauri::AppHandle, opacity: f64) {
+    let Some(panel) = app.get_webview_window("panel") else {
+        return;
+    };
+    let opacity = opacity.clamp(0.3, 1.0) as f32;
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2_app_kit::NSWindow;
+        let Ok(raw) = panel.ns_window() else { return };
+        if raw.is_null() {
+            return;
+        }
+        let window = unsafe { &*(raw as *const NSWindow) };
+        unsafe {
+            let _: () = msg_send![window, setAlphaValue:opacity];
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = opacity;
+    }
+}
+
 /// 面板里的“退出”按钮：先停止所有引擎，再退出应用。
 #[tauri::command]
 pub fn quit_app(state: Shared<'_>, app: tauri::AppHandle) {

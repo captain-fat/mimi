@@ -34,5 +34,6 @@ export default {
   copy: "复制",
   copied: "已复制",
   attachment: "附件",
+  toggleFloating: "切换悬浮窗",
   // ToastHost.tsx
 };

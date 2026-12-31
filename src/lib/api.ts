@@ -76,6 +76,17 @@ export const api = {
       gpuTempC: number | null;
     }>("system_metrics"),
 
+  /// 悬浮窗切换：主窗口↔面板互斥显隐。
+  toggleFloatingPanel: () => call<void>("toggle_floating_panel"),
+
+  /// 悬浮窗钉住开关：常驻置顶、失焦不隐藏。
+  setPanelPinned: (pinned: boolean) =>
+    call<void>("set_panel_pinned", { pinned }),
+
+  /// 悬浮窗透明度（0.3–1.0）：Tauri 2 JS 侧无 setOpacity，走 Rust 命令。
+  setPanelOpacity: (opacity: number) =>
+    call<void>("set_panel_opacity", { opacity }),
+
   updateSettings: (settings: Settings) =>
     call<Settings>("update_settings", { settings }),
 

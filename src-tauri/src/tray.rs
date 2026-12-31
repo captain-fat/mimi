@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "macos")]
 use objc2::{define_class, MainThreadMarker};
@@ -335,10 +335,19 @@ fn hides_on_focus_loss(panel_visible: bool, panel_focused: bool, tray_left_press
 /// hides it without a grace period. A left press on the status item is the one
 /// exception: its press event is dispatched ahead of the window's focus-loss
 /// event, so the flag is already set and the release's toggle hides the panel.
+/// 钉住模式（settings.panelPinned）下面板常驻：失焦不收起，显隐完全由
+/// 用户控制（顶栏按钮 / 托盘 toggle / ✕）。
 pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     let Some(panel) = app.get_webview_window("panel") else {
         return;
     };
+    let pinned = app
+        .try_state::<Arc<AppState>>()
+        .map(|state| state.settings.read().value.panel_pinned)
+        .unwrap_or(false);
+    if pinned {
+        return;
+    }
     let visible = panel.is_visible().unwrap_or(false);
     let focused = panel.is_focused().unwrap_or(false);
     if hides_on_focus_loss(visible, focused, TRAY_LEFT_PRESSED.load(Ordering::Relaxed)) {
@@ -354,7 +363,13 @@ fn toggle_panel<R: tauri::Runtime>(tray: &tauri::tray::TrayIcon<R>) {
         return;
     };
     if panel.is_visible().unwrap_or(false) {
+        // 面板可见 → 收起面板，主窗口回场（与顶栏按钮同一套状态机）。
         let _ = panel.hide();
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.show();
+            let _ = main.set_focus();
+        }
+        let _ = app.emit("panel://visibility", false);
         return;
     }
     // Re-assert the NSPanel class, level, and space behavior right before
@@ -370,6 +385,53 @@ fn toggle_panel<R: tauri::Runtime>(tray: &tauri::tray::TrayIcon<R>) {
         let _ = panel.show();
         let _ = panel.set_focus();
     }
+    let _ = app.emit("panel://visibility", true);
+}
+
+/// 从主窗口入口（顶栏按钮）唤出面板：贴在主窗口所在显示器的右上角（留
+/// 边距），始终在屏幕内；取不到显示器时回落到主窗口原位置。钉住状态
+/// 下面板不随失焦收起，由前端自己控制显隐。
+pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let Some(panel) = app.get_webview_window("panel") else {
+        return;
+    };
+    configure_panel(&panel);
+    // 面板逻辑宽（与 tauri.conf.json 的 panel.width 保持同步）与边距。
+    const PANEL_W: f64 = 420.0;
+    const MARGIN: f64 = 16.0;
+    // 主窗口所在显示器 → 主显示器 → 主窗口原位置。
+    let monitor = app
+        .get_webview_window("main")
+        .and_then(|main| main.current_monitor().ok())
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let position = match monitor {
+        Some(monitor) => {
+            // 显示器右上角：物理坐标除以缩放因子换逻辑坐标，再留边距。
+            let scale = monitor.scale_factor();
+            let pos = monitor.position();
+            let size = monitor.size();
+            let x = (pos.x as f64 + size.width as f64) / scale - PANEL_W - MARGIN;
+            let y = pos.y as f64 / scale + MARGIN;
+            tauri::LogicalPosition::new(x.round() as i32, y.round() as i32)
+        }
+        None => app
+            .get_webview_window("main")
+            .and_then(|main| main.outer_position().ok())
+            .map(|pos| tauri::LogicalPosition::new(pos.x, pos.y))
+            .unwrap_or(tauri::LogicalPosition::new(80, 80)),
+    };
+    let _ = panel.set_position(position);
+    #[cfg(target_os = "macos")]
+    {
+        show_panel_macos(&panel);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = panel.show();
+        let _ = panel.set_focus();
+    }
+    let _ = app.emit("panel://visibility", true);
 }
 
 /// Pure placement geometry in AppKit screen points (bottom-left origin): center

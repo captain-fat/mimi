@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTranslation } from "react-i18next";
 
@@ -60,6 +61,21 @@ export function Topbar() {
   const openSettingsSection = useApp((state) => state.openSettingsSection);
   const fullscreenMode = useApp((state) => state.fullscreenMode);
   const fullscreen = fullscreenMode !== "none";
+  // 悬浮窗可见性：由后端 panel://visibility 事件驱动（托盘/顶栏/✕ 任一入口
+  // 显隐都会广播），按钮据此高亮。主窗口常驻挂载，监听始终在位。
+  const [panelOpen, setPanelOpen] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let unlisten: (() => void) | undefined;
+    void listen<boolean>("panel://visibility", ({ payload }) => {
+      setPanelOpen(payload);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => unlisten?.();
+  }, []);
   const lastFocusedAtRef = useRef<number>(
     typeof document !== "undefined" && document.hasFocus()
       ? -1000
@@ -193,6 +209,21 @@ export function Topbar() {
           "pl-[84px]",
         )}
       >
+        {/* 悬浮窗切换按钮：常驻红绿灯右侧，三个页面都在、位置不随切页移动。
+            点击后主窗口收起、悬浮窗弹出（后端 toggle_floating_panel）；悬浮
+            窗打开时高亮。与托盘图标共用同一套状态机。 */}
+        <Button
+          variant="ghost"
+          size="iconSm"
+          icon="layers"
+          active={panelOpen}
+          aria-label={t("common.toggleFloating")}
+          aria-pressed={panelOpen}
+          title={t("common.toggleFloating")}
+          onClick={() => void api.toggleFloatingPanel().catch((error) =>
+            toast.error(errorMessage(error)),
+          )}
+        />
         {/* 对话页专属左簇：折叠/展开与新建对话，落在红绿灯右侧。收起态的
             悬浮双键触发器与侧栏页头重复按钮都已退役，控制源只剩这里。
             切页时整簇淡入淡出而不是瞬挂瞬没：AP 常驻、条件写在它内部，exit
