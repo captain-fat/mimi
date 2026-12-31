@@ -782,7 +782,7 @@ export function PanelPage() {
           pickerOpen ? "overflow-visible" : "overflow-hidden",
         )}
       >
-        {/* 顶部单行拖拽栏（v7 设计）：品牌点 + MIMI + 引擎 chip + 模型
+        {/* 顶部单行拖拽栏（v7 设计）：退出 + MIMI + 引擎 chip + 模型
             chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
             + JS startDragging 兜底移动）；行内按钮自身可点不受拖拽影响。 */}
         <header className="flex shrink-0 flex-col gap-1.5">
@@ -791,7 +791,17 @@ export function PanelPage() {
             data-tauri-drag-region
             onMouseDown={handleHeaderMouseDown}
           >
-            <span className="h-2 w-2 flex-none rounded-full bg-[var(--accent)]" />
+            {/* 退出按钮：从底部独占一行移到左上角 MIMI 左侧，省一行空间。
+                拖拽区内的按钮自身可点（handleHeaderMouseDown 已排除 button）。 */}
+            <button
+              type="button"
+              title={t("panel.quit")}
+              aria-label={t("panel.quit")}
+              onClick={handleQuit}
+              className="flex h-6 w-6 flex-none items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
+            >
+              <Icon name="power" size={11} />
+            </button>
             <span className="flex-none text-[12px] font-semibold tracking-[0.5px] text-ink2">
               MIMI
             </span>
@@ -1081,8 +1091,8 @@ export function PanelPage() {
           </div>
         )}
 
-        {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）
-            + 退出小按钮。透明度滑杆已移除（alpha 仍由设置同步）。 */}
+        {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）。
+            退出按钮已移到头部左上角；透明度滑杆已移除（alpha 仍由设置同步）。 */}
         {activeRows.length > 0 ? (
           <TraySessionList
             maxVisible={Infinity}
@@ -1102,18 +1112,6 @@ export function PanelPage() {
             ))}
           </TraySessionList>
         ) : null}
-
-        <div className="flex shrink-0 items-center justify-end px-1 pt-1">
-          <button
-            type="button"
-            title={t("panel.quit")}
-            aria-label={t("panel.quit")}
-            onClick={handleQuit}
-            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
-          >
-            <Icon name="power" size={11} />
-          </button>
-        </div>
       </div>
     </div>
           </motion.div>
