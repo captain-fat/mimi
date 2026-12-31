@@ -1146,7 +1146,7 @@ function PanelMetricTile({
         <>
           <div className={labelClass}>{label}</div>
           <div className={cx(valueClass, usage === null || usage === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
-            {usage ?? "—"}
+            {usage !== null && usage !== undefined ? Math.round(usage) : "—"}
             {usage !== null && usage !== undefined ? <span className={unitClass}>%</span> : null}
           </div>
           <div className={barClass}>
