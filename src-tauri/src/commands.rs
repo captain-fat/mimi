@@ -2038,10 +2038,10 @@ pub fn set_panel_dragging(dragging: bool) {
 /// 悬浮窗动态尺寸：高度随内容（头部+指标+活跃会话+底缘）、宽度随极简
 /// 模式指标数走。前端量出内容宽高后一次调这个命令，避免高度/宽度两个
 /// 命令互相覆盖（各自 set_size 会把另一维拉回默认）。clamp：高 240–720、
-/// 宽 420–900。
+/// 宽 420–1600（全勾选 10 个指标的窄条自然宽可超 900）。
 #[tauri::command]
 pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
-    let width = width.clamp(420.0, 900.0);
+    let width = width.clamp(420.0, 1600.0);
     let height = height.clamp(240.0, 720.0);
     let handle = app.clone();
     let app_for_task = app.clone();
@@ -2050,6 +2050,7 @@ pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
             return;
         };
         let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
+        eprintln!("[panel] set_panel_size: ({width}, {height})");
     });
 }
 
