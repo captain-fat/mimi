@@ -164,15 +164,13 @@ export function PanelPage() {
       const height =
         Math.ceil(el.getBoundingClientRect().height) + pickerHeight + opacityHeight;
       const bar = minimalRef.current;
-      // 极简模式：量窄条内容的自然总宽（格子 flex-none 不压缩，offsetWidth
-      // 求和就是内容真实宽），加窗口内边距(p-2=8×2)+卡片内边距(p-2.5=10×2)
-      // +窄条自身边框/内边距(≈4)。scrollWidth 量的是被窗口压后的宽，不可靠。
+      // 极简模式：窄条每行最多 5 格（max-content 网格，宽度由内容定），
+      // 窗口宽直接量窄条自身 offsetWidth，再加窗口内边距(p-2=8×2)
+      // +卡片内边距(p-2.5=10×2)+余量(≈4)。scrollWidth 量的是被窗口
+      // 压后的宽，不可靠；窄条自己 shrink-0 + max-content 不被压。
       let barWidth = 0;
       if (minimal && bar) {
-        for (const child of Array.from(bar.children)) {
-          barWidth += (child as HTMLElement).offsetWidth;
-        }
-        barWidth += 4;
+        barWidth = bar.offsetWidth + 4;
       }
       const width = minimal && bar ? barWidth + 36 : 420;
       const prev = lastSizeRef.current;
@@ -1048,19 +1046,19 @@ export function PanelPage() {
           </AnimatePresence>
         </header>
 
-        {/* 指标区：普通模式 3 列网格；极简模式合并成单行窄条，
-            窗口宽度随指标数加宽（内容量出后同步 set_panel_width）。 */}
+        {/* 指标区：普通模式 3 列网格；极简模式窄条每行最多 5 格，
+            超出换行——窗口宽度按最宽一行量出。 */}
         {minimal ? (
           <div
             ref={minimalRef}
-            className="flex shrink-0 items-stretch rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
+            className="grid shrink-0 grid-cols-[repeat(5,max-content)] gap-x-1 self-start rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
           >
             {selectedMetrics.map((key, index) => (
               <PanelMinimalCell
                 key={key}
                 metricKey={key}
                 label={t(`panel.metricNames.${key}`)}
-                divider={index > 0}
+                divider={index % 5 > 0}
                 animatedPrefill={animatedPrefill}
                 animatedDecode={animatedDecode}
                 contextUsed={contextUsed}
@@ -1604,7 +1602,7 @@ function PanelMinimalCell({
   } | null;
 }) {
   const cellClass = cx(
-    "flex flex-none items-center gap-[5px] px-2 whitespace-nowrap",
+    "flex items-center gap-[5px] px-2 whitespace-nowrap",
     divider && "border-l border-line/70",
   );
   const labelClass = "flex-none text-[9.5px] text-ink3";
