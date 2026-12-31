@@ -83,7 +83,8 @@ export const api = {
   setPanelPinned: (pinned: boolean) =>
     call<void>("set_panel_pinned", { pinned }),
 
-  /// 悬浮窗透明度（0.3–1.0）：Tauri 2 JS 侧无 setOpacity，走 Rust 命令。
+  /// 悬浮窗透明度（0.2–1.0）：前端卡片背景 color-mix 直接调淡，
+  /// 不再走窗口 alpha；保留接口以防旧版前端调用。
   setPanelOpacity: (opacity: number) =>
     call<void>("set_panel_opacity", { opacity }),
 

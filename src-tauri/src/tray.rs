@@ -340,15 +340,9 @@ pub fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         return;
     }
     let window = unsafe { &*(raw as *const NSWindow) };
-    // alpha 恢复到设置值：settings 可达时用它，否则回落不透明。clamp 到
-    // 0.3–1.0 与 set_panel_opacity 同口径。
-    let alpha = panel
-        .app_handle()
-        .try_state::<Arc<AppState>>()
-        .map(|state| state.settings.read().value.panel_opacity)
-        .filter(|value| value.is_finite())
-        .map(|value| value.clamp(0.3, 1.0))
-        .unwrap_or(1.0);
+    // alpha 恒为 1：透明度改由前端卡片背景 color-mix 调淡（方案 A），
+    // 窗口本身不再半透；这里只保证 tao 初始 alpha=0 的窗口上屏时不透明。
+    let alpha = 1.0;
     window.setAlphaValue(alpha);
     window.orderFrontRegardless();
     window.makeKeyAndOrderFront(None);

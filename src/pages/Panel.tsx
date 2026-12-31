@@ -203,10 +203,9 @@ export function PanelPage() {
     setMinimal(settings.panelMinimal);
   }, [settings]);
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
-    void api.setPanelOpacity(opacity).catch(() => undefined);
-  }, [opacity]);
+  // 方案 A：透明度只透背景——卡片表面色按挡位调淡（color-mix），
+  // 文字/图标/边框保持全不透明；窗口 alpha 恒为 1，不再走
+  // set_panel_opacity 的全窗口半透（文字也跟着透，观感远透于标称挡位）。
 
   const handleTogglePin = useCallback(() => {
     setPinned((prev) => {
@@ -784,9 +783,16 @@ export function PanelPage() {
           overflow-hidden 会把它裁掉；窗口同时临时加高装下弹层。 */}
       <div
         className={cx(
-          "relative z-10 flex flex-col gap-1 bg-surface rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
+          "relative z-10 flex flex-col gap-1 rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
           pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
         )}
+        // 背景按透明度挡位调淡：窗口透明，桌面从表面色后透出；
+        // 文字与图标不随挡位变，保持锐利。
+        style={{
+          backgroundColor: `color-mix(in oklab, var(--surface) ${Math.round(
+            opacity * 100,
+          )}%, transparent)`,
+        }}
       >
         {/* 顶部单行拖拽栏（v7 设计）：退出 + MIMI + 引擎 chip + 模型
             chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region

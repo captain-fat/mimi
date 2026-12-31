@@ -286,7 +286,7 @@ impl Settings {
             .map(ToString::to_string);
         // 悬浮窗透明度限在 0.3–1.0；NaN 归 1.0。
         self.panel_opacity = if self.panel_opacity.is_finite() {
-            self.panel_opacity.clamp(0.3, 1.0)
+            self.panel_opacity.clamp(0.2, 1.0)
         } else {
             1.0
         };
