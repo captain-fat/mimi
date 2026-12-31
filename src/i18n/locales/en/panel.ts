@@ -9,6 +9,8 @@ export default {
   hidePanel: "Hide floating panel",
   pickMetrics: "Choose metrics",
   minimalMode: "Minimal mode",
+  startEngine: "Start engine",
+  stopEngine: "Stop engine",
   opacity: "Opacity",
   metricNames: {
     prefill: "Prefill rate",

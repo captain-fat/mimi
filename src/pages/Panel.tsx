@@ -23,6 +23,7 @@ import {
 } from "midou-ui";
 import { TraySessionList } from "../components/PanelTrayParts";
 import { api, errorMessage } from "../lib/api";
+import { isImageModel } from "../lib/capabilities";
 import {
   displayModel,
   duration,
@@ -106,6 +107,7 @@ export function PanelPage() {
   const fatal = useApp((state) => state.fatal);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
+  const selectEngine = useApp((state) => state.selectEngine);
   const engineThroughput = useApp((state) => state.engineThroughput);
   // 解码速率读 store 的共享稳定管线，与概览大卡、顶栏保持同一份数字。
   const decodeLive = useApp((state) => state.liveDecodeRate);
@@ -613,6 +615,44 @@ export function PanelPage() {
 
   const statusTone = runtimeStatusTone(runtime?.state);
   const isPulsing = runtime?.state === "starting" || runtime?.state === "loading";
+  const powerOn =
+    runtime?.state === "ready" ||
+    runtime?.state === "starting" ||
+    runtime?.state === "loading";
+
+  // 模型 chip 右侧的启停按钮：运行中→停止，未运行→用最后模型启动。
+  const [powerBusy, setPowerBusy] = useState(false);
+  const handlePower = async () => {
+    if (!engine || powerBusy) return;
+    setActionError(null);
+    setPowerBusy(true);
+    try {
+      if (powerOn) {
+        await api.stopEngine(engine.id);
+      } else {
+        const modelId =
+          [engine.lastModel, ...engine.models.map((row) => row.id)].find(
+            (id) =>
+              Boolean(id) &&
+              !isImageModel(engine.models.find((row) => row.id === id)),
+          ) ?? null;
+        if (!modelId) {
+          setActionError(
+            engine.models.length === 0
+              ? t("engines.downloadModelFirst")
+              : t("engines.imageOnlyNotice"),
+          );
+          return;
+        }
+        selectEngine(engine.id, modelId);
+        await api.startEngine(engine.id, modelId);
+      }
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setPowerBusy(false);
+    }
+  };
 
   return (
     <div
@@ -696,6 +736,45 @@ export function PanelPage() {
                 {model ? displayModel(model) : "—"}
               </span>
             </span>
+            {/* 启停按钮：运行中显示停止，未运行显示启动 */}
+            <button
+              type="button"
+              title={powerOn ? t("panel.stopEngine") : t("panel.startEngine")}
+              aria-label={powerOn ? t("panel.stopEngine") : t("panel.startEngine")}
+              disabled={!engine || powerBusy}
+              onClick={() => void handlePower()}
+              className={cx(
+                "flex h-6 w-6 flex-none items-center justify-center rounded-[7px] transition-colors",
+                !engine || powerBusy
+                  ? "text-ink3/40"
+                  : powerOn
+                    ? "text-bad hover:bg-white/10"
+                    : "text-good hover:bg-white/10",
+              )}
+            >
+              {powerBusy ? (
+                <Spinner size={11} />
+              ) : (
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3 w-3"
+                  aria-hidden="true"
+                >
+                  {powerOn ? (
+                    // 停止：方框
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  ) : (
+                    // 启动：三角形
+                    <polygon points="7 4 19 12 7 20 7 4" />
+                  )}
+                </svg>
+              )}
+            </button>
             <span className="flex-1" />
             {/* 控制簇：极简 / 指标选择 / 钉住 / 收起 */}
             <div className="relative flex shrink-0 items-center gap-0.5">

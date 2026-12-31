@@ -9,6 +9,8 @@ export default {
   hidePanel: "收起悬浮窗",
   pickMetrics: "选择指标",
   minimalMode: "极简模式",
+  startEngine: "启动引擎",
+  stopEngine: "停止引擎",
   opacity: "透明度",
   metricNames: {
     prefill: "预填充速率",
