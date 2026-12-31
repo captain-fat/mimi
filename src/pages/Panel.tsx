@@ -1299,9 +1299,12 @@ function PanelSessionItem({
           aria-label={t("overview.stopRequest")}
           title={t("overview.stopRequest")}
           onClick={() => onStop(row.id)}
-          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)]"
         >
-          <Icon name="stop" size={11} weight="fill" />
+          {/* 停止：红色实心圆角方块，比描边图标更醒目 */}
+          <svg viewBox="0 0 12 12" className="h-2.5 w-2.5" aria-hidden="true">
+            <rect width="12" height="12" rx="2.5" fill="var(--bad)" />
+          </svg>
         </button>
       ) : null}
     </motion.div>
