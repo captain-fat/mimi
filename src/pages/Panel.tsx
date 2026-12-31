@@ -1123,6 +1123,7 @@ export function PanelPage() {
               <PanelSessionItem
                 key={row.id}
                 row={row}
+                opacity={opacity}
                 onStop={(id) => void handleStopRequest(id)}
               />
             ))}
@@ -1152,9 +1153,12 @@ function contiguousRateSeries(points: RateSample[]): number[] {
 
 function PanelSessionItem({
   row,
+  opacity,
   onStop,
 }: {
   row: ActiveRow;
+  /// 与卡片主体同一挡位的背景不透明度（文字不受影响）。
+  opacity: number;
   onStop: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -1257,7 +1261,13 @@ function PanelSessionItem({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, height: 0, scale: 0.96, transition: { duration: 0.16 } }}
       transition={springs.snappy}
-      className="group/sess flex shrink-0 items-center gap-2 rounded-[10px] border border-line bg-surface px-2.5 py-2 shadow-[var(--shadow-control)]"
+      className="group/sess flex shrink-0 items-center gap-2 rounded-[10px] border border-line px-2.5 py-2 shadow-[var(--shadow-control)]"
+      // 背景跟卡片主体同一挡位调淡；文字/进度条不变。
+      style={{
+        backgroundColor: `color-mix(in oklab, var(--surface) ${Math.round(
+          opacity * 100,
+        )}%, transparent)`,
+      }}
     >
       <div className="min-w-0 flex-1">
         {/* 第一行：脉冲点 + 相位 pill + 名称（有标题显标题，无标题显模型名） */}
