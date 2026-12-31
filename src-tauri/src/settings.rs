@@ -73,6 +73,15 @@ pub struct Settings {
     /// overview's "go to chat" button disappears. ⌘N still creates a chat.
     #[serde(default)]
     pub hide_chat_page: bool,
+    /// 三价折算（¥ / 百万 token）：概览「已省钱」与近 7 日活跃按它们估算。
+    /// 0 = 未设置：卡片显示破折号并指向本设置。命中缓存的输入按
+    /// `input_price × cache_discount` 计（折扣 0 = 命中免费）。
+    #[serde(default)]
+    pub input_price: f64,
+    #[serde(default)]
+    pub output_price: f64,
+    #[serde(default)]
+    pub cache_discount: f64,
 }
 
 impl Default for Settings {
@@ -109,6 +118,9 @@ impl Default for Settings {
             speech_style: DEFAULT_SPEECH_STYLE.into(),
             onboarding: "pending".into(),
             hide_chat_page: false,
+            input_price: 0.0,
+            output_price: 0.0,
+            cache_discount: 0.0,
         }
     }
 }
@@ -192,6 +204,22 @@ impl Settings {
         if !matches!(self.onboarding.as_str(), "pending" | "done" | "dismissed") {
             self.onboarding = "done".into();
         }
+        // 三价只用于展示折算：NaN / 负数一律归零（0 = 未设置）；折扣限在 0–1。
+        self.input_price = if self.input_price.is_finite() {
+            self.input_price.clamp(0.0, 100_000.0)
+        } else {
+            0.0
+        };
+        self.output_price = if self.output_price.is_finite() {
+            self.output_price.clamp(0.0, 100_000.0)
+        } else {
+            0.0
+        };
+        self.cache_discount = if self.cache_discount.is_finite() {
+            self.cache_discount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         if self.gateway_port == 0 {
             self.gateway_port = DEFAULT_GATEWAY_PORT;
         }
@@ -751,5 +779,43 @@ mod tests {
         };
         broken.clamp();
         assert_eq!(broken.onboarding, "done");
+    }
+
+    #[test]
+    fn price_fields_clamp_to_their_ranges() {
+        // NaN / 负数归零（0 = 未设置），超上限夹到 100000。
+        let mut settings = Settings {
+            input_price: f64::NAN,
+            output_price: -5.0,
+            cache_discount: 3.0,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 0.0);
+        assert_eq!(settings.output_price, 0.0);
+        assert_eq!(settings.cache_discount, 1.0);
+
+        let mut settings = Settings {
+            input_price: 200_000.0,
+            output_price: f64::INFINITY,
+            cache_discount: -0.5,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 100_000.0);
+        assert_eq!(settings.output_price, 0.0);
+        assert_eq!(settings.cache_discount, 0.0);
+
+        // 正常值原样保留。
+        let mut settings = Settings {
+            input_price: 1.0,
+            output_price: 3.5,
+            cache_discount: 0.25,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 1.0);
+        assert_eq!(settings.output_price, 3.5);
+        assert_eq!(settings.cache_discount, 0.25);
     }
 }

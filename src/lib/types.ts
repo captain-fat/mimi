@@ -57,6 +57,11 @@ export interface Settings {
   onboarding: "pending" | "done" | "dismissed";
   /// Hides the chat page from the page switcher and the overview's go-chat button.
   hideChatPage: boolean;
+  /// 三价折算（¥ / 百万 token）：输入、输出、缓存命中折扣（命中部分按输入价×折扣）；
+  /// 价格 0 = 未设置。
+  inputPrice: number;
+  outputPrice: number;
+  cacheDiscount: number;
   activeVoiceId: string | null;
   speechStyle: string;
 }
@@ -583,6 +588,8 @@ export interface UsageDay {
   requests: number;
   promptTokens: number;
   completionTokens: number;
+  /// 前缀缓存命中的输入 token（包含在 promptTokens 里）；老数据缺省为 0。
+  cachedTokens?: number;
 }
 
 export interface MetricsSnapshot {

@@ -25,6 +25,9 @@ export default {
   kvEngineLive: "Live engine hit rate",
   kvRecentAvg: "Last 20 requests avg",
   kvNoData: "No hit data yet",
+  savingsTitle: "Money saved",
+  savingsTokens: "{{count}} tokens total",
+  savingsNeedPrice: "Set a reference price in Settings → General",
   live: "Live",
   // System status
   systemStatus: "System status",
@@ -93,5 +96,11 @@ export default {
   weeklyActivity: "Activity, last 7 days",
   dayStats: "{{label}} · {{requests}} requests · {{tokens}} tok",
   weekTotal: "{{requests}} requests · {{tokens}} tok total",
+  weekTotalSavings: "{{requests}} requests · {{tokens}} tok · ¥{{savings}} saved",
+  dailySavings: "Saved",
+  totalTokensLabel: "Total tokens",
+  seriesInputUncached: "Input · uncached",
+  seriesInputCached: "Input · cached",
+  seriesOutput: "Output",
   // Sparkline hover tooltip
 };

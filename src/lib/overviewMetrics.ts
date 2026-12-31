@@ -8,6 +8,25 @@ import { dateKey } from "./format";
 import i18n from "../i18n";
 import type { UsageDay } from "./types";
 
+/// 三价折算（¥）：未命中输入按输入价、命中缓存按输入价×折扣、输出按输出价。
+/// 与 src-tauri/src/metrics.rs 的 savings_yuan 是同一公式，改动需同步；
+/// Rust 侧配了单元测试，这里是前端两处（已节省卡、近 7 日堆叠图）的唯一实现。
+export function estimateSavings(
+  promptTokens: number,
+  cachedTokens: number,
+  completionTokens: number,
+  inputPrice: number,
+  outputPrice: number,
+  cacheDiscount: number,
+): number {
+  const cached = Math.min(cachedTokens, promptTokens);
+  return (
+    ((promptTokens - cached) / 1_000_000) * inputPrice +
+    (cached / 1_000_000) * inputPrice * cacheDiscount +
+    (completionTokens / 1_000_000) * outputPrice
+  );
+}
+
 export interface DayActivityPoint {
   key: string;
   shortLabel: string;
@@ -15,6 +34,8 @@ export interface DayActivityPoint {
   requests: number;
   promptTokens: number;
   completionTokens: number;
+  /// 前缀缓存命中的输入 token（包含在 promptTokens 里）。
+  cachedTokens: number;
   totalTokens: number;
   isToday: boolean;
 }
@@ -94,6 +115,7 @@ export function buildSevenDayActivity(
     const requests = entry?.requests ?? 0;
     const promptTokens = entry?.promptTokens ?? 0;
     const completionTokens = entry?.completionTokens ?? 0;
+    const cachedTokens = Math.min(entry?.cachedTokens ?? 0, promptTokens);
     const month = date.getMonth() + 1;
     const day = date.getDate();
     result.push({
@@ -106,6 +128,7 @@ export function buildSevenDayActivity(
       requests,
       promptTokens,
       completionTokens,
+      cachedTokens,
       totalTokens: promptTokens + completionTokens,
       isToday: offset === 0,
     });
