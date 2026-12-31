@@ -116,6 +116,41 @@ pub struct UsageDay {
     pub cached_tokens: u64,
 }
 
+/// 把一条成功请求累加进当天台账；命中缓存的输入封顶到本条的 prompt，
+/// 引擎报多了也不让 cached 超过 prompt。
+pub fn apply_record(
+    day: &mut UsageDay,
+    prompt_tokens: u64,
+    completion_tokens: u64,
+    cached_tokens: u64,
+) {
+    day.requests += 1;
+    day.prompt_tokens = day.prompt_tokens.saturating_add(prompt_tokens);
+    day.completion_tokens = day.completion_tokens.saturating_add(completion_tokens);
+    day.cached_tokens = day
+        .cached_tokens
+        .saturating_add(cached_tokens.min(prompt_tokens));
+}
+
+/// 三价折算（¥）：未命中输入按输入价、命中缓存按输入价×折扣、输出按输出价。
+/// 概览「已节省」卡与近 7 日堆叠图都用它；前端 overviewMetrics.estimateSavings
+/// 是同一公式的镜像，改动需同步。单元测试锁住公式，应用内由前端 IPC
+/// 数据直接算，所以这里暂无调用方。
+#[allow(dead_code)]
+pub fn savings_yuan(
+    prompt_tokens: u64,
+    cached_tokens: u64,
+    completion_tokens: u64,
+    input_price: f64,
+    output_price: f64,
+    cache_discount: f64,
+) -> f64 {
+    let cached = cached_tokens.min(prompt_tokens);
+    ((prompt_tokens - cached) as f64 / 1_000_000.0) * input_price
+        + (cached as f64 / 1_000_000.0) * input_price * cache_discount
+        + (completion_tokens as f64 / 1_000_000.0) * output_price
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageSummary {
@@ -412,14 +447,12 @@ impl Meter {
         if record.error.is_none() {
             let date = chrono::Local::now().format("%Y-%m-%d").to_string();
             let day = inner.usage.days.entry(date).or_default();
-            day.requests += 1;
-            day.prompt_tokens = day.prompt_tokens.saturating_add(record.prompt_tokens);
-            day.completion_tokens = day
-                .completion_tokens
-                .saturating_add(record.completion_tokens);
-            day.cached_tokens = day
-                .cached_tokens
-                .saturating_add(record.cached_tokens.min(record.prompt_tokens));
+            apply_record(
+                day,
+                record.prompt_tokens,
+                record.completion_tokens,
+                record.cached_tokens,
+            );
         }
         let usage = inner.usage.clone();
         drop(inner);
@@ -999,5 +1032,47 @@ mod tests {
             .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"));
         assert!(!leftover, "the temporary file should be renamed away");
         let _ = std::fs::remove_dir_all(&paths.home);
+    }
+
+    #[test]
+    fn usage_day_deserializes_without_cached_tokens() {
+        // 老数据没有 cachedTokens 字段，serde default 补 0。
+        let day: UsageDay =
+            serde_json::from_str(r#"{"requests": 3, "promptTokens": 100, "completionTokens": 20}"#)
+                .unwrap();
+        assert_eq!(day.cached_tokens, 0);
+        assert_eq!(day.prompt_tokens, 100);
+    }
+
+    #[test]
+    fn apply_record_accumulates_and_caps_cached_at_prompt() {
+        let mut day = UsageDay::default();
+        apply_record(&mut day, 100, 30, 80);
+        apply_record(&mut day, 50, 10, 20);
+        assert_eq!(day.requests, 2);
+        assert_eq!(day.prompt_tokens, 150);
+        assert_eq!(day.completion_tokens, 40);
+        assert_eq!(day.cached_tokens, 100);
+
+        // 引擎报的命中多于 prompt 时封顶到 prompt，不多记。
+        let mut day = UsageDay::default();
+        apply_record(&mut day, 10, 5, 999);
+        assert_eq!(day.cached_tokens, 10);
+    }
+
+    #[test]
+    fn savings_yuan_prices_the_three_parts() {
+        // 1M 输入（20 万命中，折扣 0.2）+ 0.5M 输出，单价 1 / 3：
+        // 0.8×1 + 0.2×1×0.2 + 0.5×3 = 0.8 + 0.04 + 1.5 = 2.34
+        let savings = savings_yuan(1_000_000, 200_000, 500_000, 1.0, 3.0, 0.2);
+        assert!((savings - 2.34).abs() < 1e-9);
+
+        // 无命中时命中项不参与；折扣 0 即命中免费。
+        assert!((savings_yuan(1_000_000, 0, 0, 1.0, 3.0, 0.2) - 1.0).abs() < 1e-9);
+        assert!((savings_yuan(1_000_000, 1_000_000, 0, 1.0, 3.0, 0.0)).abs() < 1e-9);
+
+        // cached 超过 prompt 时封顶，不出现负数输入项：
+        // 0×1 + 100/1M×1×0.2 = 0.00002。
+        assert!((savings_yuan(100, 500, 0, 1.0, 3.0, 0.2) - 0.00002).abs() < 1e-12);
     }
 }

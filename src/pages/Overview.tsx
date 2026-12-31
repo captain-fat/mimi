@@ -45,6 +45,7 @@ import {
 } from "../lib/format";
 import {
   buildSevenDayActivity,
+  estimateSavings,
   useAnimatedNumber,
   useDocumentVisible,
   useNowTick,
@@ -306,13 +307,14 @@ export function OverviewPage() {
   const outputPrice = settings?.outputPrice ?? 0;
   const cacheDiscount = settings?.cacheDiscount ?? 0;
   const pricesSet = inputPrice > 0 || outputPrice > 0;
-  const totalSavings =
-    ((savingsTotals.prompt - savingsTotals.cached) / 1_000_000) *
-      inputPrice +
-    (savingsTotals.cached / 1_000_000) *
-      inputPrice *
-      cacheDiscount +
-    (savingsTotals.completion / 1_000_000) * outputPrice;
+  const totalSavings = estimateSavings(
+    savingsTotals.prompt,
+    savingsTotals.cached,
+    savingsTotals.completion,
+    inputPrice,
+    outputPrice,
+    cacheDiscount,
+  );
   const totalTokens = savingsTotals.prompt + savingsTotals.completion;
 
   const activeCount = running
@@ -2413,14 +2415,18 @@ function WeeklyActivityCard({
     [days],
   );
 
-  // 每日折算节省金额（¥）：未命中输入按输入价、命中按输入价×折扣、输出按输出价。
+  // 每日折算节省金额（¥）：公式见 overviewMetrics.estimateSavings。
   const dailySavings = useMemo(
     () =>
-      days.map(
-        (day) =>
-          ((day.promptTokens - day.cachedTokens) / 1_000_000) * inputPrice +
-          (day.cachedTokens / 1_000_000) * inputPrice * cacheDiscount +
-          (day.completionTokens / 1_000_000) * outputPrice,
+      days.map((day) =>
+        estimateSavings(
+          day.promptTokens,
+          day.cachedTokens,
+          day.completionTokens,
+          inputPrice,
+          outputPrice,
+          cacheDiscount,
+        ),
       ),
     [days, inputPrice, outputPrice, cacheDiscount],
   );

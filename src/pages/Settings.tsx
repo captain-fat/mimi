@@ -158,6 +158,31 @@ export function SettingsPage() {
   const [gatewayPort, setGatewayPort] = useState(String(settings?.gatewayPort ?? 9000));
   const [fontPx, setFontPx] = useState(storedFontPx);
   const [fontDraft, setFontDraft] = useState(() => String(storedFontPx()));
+  // 价格/折扣允许逐字输入 0.x：输入过程保持字符串（null = 未编辑，跟随已存值），
+  // 失焦或回车时解析并夹取。number 输入框的中间态（如「0.」）会被浏览器
+  // 清空，所以用 text + inputMode=decimal。
+  const [priceDrafts, setPriceDrafts] = useState<{
+    inputPrice: string;
+    outputPrice: string;
+    cacheDiscount: string;
+  } | null>(null);
+  const priceValues = priceDrafts ?? {
+    inputPrice: settings && settings.inputPrice > 0 ? String(settings.inputPrice) : "",
+    outputPrice: settings && settings.outputPrice > 0 ? String(settings.outputPrice) : "",
+    cacheDiscount: settings && settings.cacheDiscount > 0 ? String(settings.cacheDiscount) : "",
+  };
+  const commitPriceDraft = (key: "inputPrice" | "outputPrice" | "cacheDiscount") => {
+    const raw = priceValues[key].trim();
+    const parsed = Number(raw);
+    const value =
+      raw === "" || !Number.isFinite(parsed) || parsed <= 0
+        ? 0
+        : key === "cacheDiscount"
+          ? Math.min(1, parsed)
+          : Math.min(100_000, parsed);
+    setPriceDrafts({ ...priceValues, [key]: value > 0 ? String(value) : "" });
+    void save({ [key]: value } as Partial<Settings>);
+  };
   const [resetOpen, setResetOpen] = useState(false);
 
   // draft 是全部分区共享的一份编辑副本，而保存或外部 settings://changed 都会换掉
@@ -474,23 +499,21 @@ export function SettingsPage() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      min={0}
-                      step={0.1}
-                      value={draft.inputPrice > 0 ? draft.inputPrice : ""}
+                      value={priceValues.inputPrice}
                       placeholder="0"
                       onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          inputPrice: Number(event.target.value) || 0,
+                        setPriceDrafts({
+                          ...priceValues,
+                          inputPrice: event.target.value.replace(/[^\d.]/g, ""),
                         })
                       }
-                      onBlur={() => void save({ inputPrice: draft.inputPrice })}
+                      onBlur={() => commitPriceDraft("inputPrice")}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
                           event.preventDefault();
-                          void save({ inputPrice: draft.inputPrice });
+                          commitPriceDraft("inputPrice");
                           event.currentTarget.blur();
                         }
                       }}
@@ -505,23 +528,21 @@ export function SettingsPage() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      min={0}
-                      step={0.1}
-                      value={draft.outputPrice > 0 ? draft.outputPrice : ""}
+                      value={priceValues.outputPrice}
                       placeholder="0"
                       onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          outputPrice: Number(event.target.value) || 0,
+                        setPriceDrafts({
+                          ...priceValues,
+                          outputPrice: event.target.value.replace(/[^\d.]/g, ""),
                         })
                       }
-                      onBlur={() => void save({ outputPrice: draft.outputPrice })}
+                      onBlur={() => commitPriceDraft("outputPrice")}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
                           event.preventDefault();
-                          void save({ outputPrice: draft.outputPrice });
+                          commitPriceDraft("outputPrice");
                           event.currentTarget.blur();
                         }
                       }}
@@ -536,33 +557,27 @@ export function SettingsPage() {
                 >
                   <div className="flex items-center gap-1.5">
                     <Input
-                      type="number"
+                      type="text"
                       inputMode="decimal"
-                      min={0}
-                      max={1}
-                      step={0.05}
-                      value={draft.cacheDiscount > 0 ? draft.cacheDiscount : ""}
+                      value={priceValues.cacheDiscount}
                       placeholder="0"
                       onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          cacheDiscount: Math.min(
-                            1,
-                            Number(event.target.value) || 0,
-                          ),
+                        setPriceDrafts({
+                          ...priceValues,
+                          cacheDiscount: event.target.value.replace(/[^\d.]/g, ""),
                         })
                       }
-                      onBlur={() => void save({ cacheDiscount: draft.cacheDiscount })}
+                      onBlur={() => commitPriceDraft("cacheDiscount")}
                       onKeyDown={(event) => {
                         if (event.key === "Enter") {
                           event.preventDefault();
-                          void save({ cacheDiscount: draft.cacheDiscount });
+                          commitPriceDraft("cacheDiscount");
                           event.currentTarget.blur();
                         }
                       }}
                       className="h-8 w-[90px] text-right font-mono text-[11px]"
                     />
-                    <span className="text-[11px] text-ink3">× {t("settings.inputPrice")}（0–1）</span>
+                    <span className="text-[11px] text-ink3">{t("settings.cacheDiscountSuffix")}</span>
                   </div>
                 </Row>
                 <Row

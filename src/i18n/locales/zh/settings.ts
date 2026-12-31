@@ -52,6 +52,7 @@ export default {
   outputPriceDetail: "生成（输出）token 的单价",
   cacheDiscount: "缓存命中折扣",
   cacheDiscountDetail: "命中前缀缓存的输入按输入价 × 折扣计费；0 = 命中免费，1 = 全价",
+  cacheDiscountSuffix: "× 输入价格（0–1）",
   perMillionTokens: "百万 token",
   launchAtLogin: "登录时启动",
   launchAtLoginDetail: "加入 macOS 登录项",

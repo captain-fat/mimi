@@ -780,4 +780,42 @@ mod tests {
         broken.clamp();
         assert_eq!(broken.onboarding, "done");
     }
+
+    #[test]
+    fn price_fields_clamp_to_their_ranges() {
+        // NaN / 负数归零（0 = 未设置），超上限夹到 100000。
+        let mut settings = Settings {
+            input_price: f64::NAN,
+            output_price: -5.0,
+            cache_discount: 3.0,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 0.0);
+        assert_eq!(settings.output_price, 0.0);
+        assert_eq!(settings.cache_discount, 1.0);
+
+        let mut settings = Settings {
+            input_price: 200_000.0,
+            output_price: f64::INFINITY,
+            cache_discount: -0.5,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 100_000.0);
+        assert_eq!(settings.output_price, 0.0);
+        assert_eq!(settings.cache_discount, 0.0);
+
+        // 正常值原样保留。
+        let mut settings = Settings {
+            input_price: 1.0,
+            output_price: 3.5,
+            cache_discount: 0.25,
+            ..Default::default()
+        };
+        settings.clamp();
+        assert_eq!(settings.input_price, 1.0);
+        assert_eq!(settings.output_price, 3.5);
+        assert_eq!(settings.cache_discount, 0.25);
+    }
 }

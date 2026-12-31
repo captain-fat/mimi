@@ -52,6 +52,7 @@ export default {
   outputPriceDetail: "Per million generated tokens",
   cacheDiscount: "Cache hit discount",
   cacheDiscountDetail: "Cached input tokens are billed at input price × discount; 0 = free, 1 = full price",
+  cacheDiscountSuffix: "× input price (0–1)",
   perMillionTokens: "M tokens",
   launchAtLogin: "Launch at login",
   launchAtLoginDetail: "Add to macOS login items",
