@@ -231,8 +231,8 @@ pub fn refresh(state: &AppState) {
 /// （settings.panelPinned）决定两档行为：
 /// - 钉住：`NSPopUpMenuWindowLevel` + 全空间，跨所有桌面置顶，含别的应用
 ///   的全屏空间；
-/// - 未钉住：普通 `NSFloatingWindowLevel`，只留在当前空间，会被普通窗口
-///   盖住，失焦即收起。
+/// - 未钉住：`NSNormalWindowLevel`，与普通窗口同级、会被盖住，只留在
+///   当前空间，失焦即收起。
 ///
 /// Safe to call repeatedly: every mutation is guarded or idempotent.
 pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
@@ -241,7 +241,7 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         use objc2::runtime::AnyObject;
         use objc2::ClassType;
         use objc2_app_kit::{
-            NSFloatingWindowLevel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior,
+            NSNormalWindowLevel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior,
             NSWindowStyleMask,
         };
         // 钉住状态决定层级与空间行为。
@@ -309,7 +309,10 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
                     | NSWindowCollectionBehavior::IgnoresCycle,
             );
         } else {
-            window.setLevel(NSFloatingWindowLevel);
+            // 未钉住 = 真的不置顶：NSNormalWindowLevel 与普通窗口同级，
+            // 会被其他窗口盖住（NSFloatingWindowLevel 仍是浮动层，压在所有
+            // 普通窗口之上，用户感知仍是“置顶”）。
+            window.setLevel(NSNormalWindowLevel);
             window.setCollectionBehavior(NSWindowCollectionBehavior::empty());
         }
     }

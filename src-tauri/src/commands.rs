@@ -2016,6 +2016,10 @@ pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
         store.value.panel_pinned = pinned;
     }
     if let Some(panel) = state.app.get_webview_window("panel") {
+        // Tauri 的 alwaysOnTop 标志同步到档位：钉住 = 浮顶层以上，
+        // 未钉住 = 普通层。configure_panel 里设的 NSWindow level 会被
+        // 这个标志在窗口重建/聚焦路径上重置，两边保持一致。
+        let _ = panel.set_always_on_top(pinned);
         crate::tray::configure_panel(&panel);
     }
     state.emit("settings://changed", saved.clone());
