@@ -41,20 +41,17 @@ define_class!(
 
         /// 点击穿透：只放行前端上报的可点矩形（头部行、会话停止按钮），
         /// 矩形之外的透明区域 hitTest 返回 nil，点击落到下层窗口。
-        /// 矩形用 CSS 像素、窗口左上角原点（与 getBoundingClientRect 同
-        /// 口径）；hitTest 的 point 是窗口坐标（左下原点），换算：
-        /// top = 窗口高 - rect.y，底 = top - rect.h。空列表 = 整窗可点
-        /// （加载期回落）。
+        /// 矩形与 hitTest 的 point 统一用 AppKit 点、窗口左下原点
+        /// （前端上报时已按 devicePixelRatio 换算并翻转 Y）。
+        /// 空列表 = 整窗可点（加载期回落）。
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, point: objc2_foundation::NSPoint) -> *mut NSObject {
             let rects = PANEL_HIT_RECTS
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if !rects.is_empty() {
-                let height = self.frame().size.height;
                 let inside = rects.iter().any(|&[x, y, w, h]| {
-                    let top = height - y;
-                    point.x >= x && point.x <= x + w && point.y >= top - h && point.y <= top
+                    point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h
                 });
                 if !inside {
                     return std::ptr::null_mut();
