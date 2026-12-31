@@ -1426,7 +1426,12 @@ function PanelMetricTile({
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, prefill.isLive ? "text-accent" : "text-ink")}>
+          <div
+            className={cx(
+              valueClass,
+              prefill.isLive ? "text-accent panel-prefill-value" : "text-ink",
+            )}
+          >
             {animatedPrefill ? rate(animatedPrefill) : "—"}
             {animatedPrefill ? <span className={unitClass}>tok/s</span> : null}
           </div>
@@ -1668,7 +1673,10 @@ function PanelMinimalCell({
     case "prefill":
       value = animatedPrefill ? rate(animatedPrefill) : "—";
       unit = animatedPrefill ? <span className={unitClass}>t/s</span> : null;
-      valueClass2 = cx(valueClass, animatedPrefill ? "text-accent" : "text-ink3");
+      valueClass2 = cx(
+        valueClass,
+        animatedPrefill ? "text-accent panel-prefill-value" : "text-ink3",
+      );
       break;
     case "decode":
       value = animatedDecode ? rate(animatedDecode) : "—";
