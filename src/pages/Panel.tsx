@@ -893,17 +893,18 @@ export function PanelPage() {
                   opacityOpen && "bg-white/10 text-ink",
                 )}
               >
-                {/* 透明度图标：左半实心的圆（对比/明暗隐喻） */}
+                {/* 透明度图标：水滴（浓度/透明度通用隐喻） */}
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                   className="h-3 w-3"
                   aria-hidden="true"
                 >
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+                  <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" />
                 </svg>
               </button>
               {/* 透明度挡位弹层 */}
