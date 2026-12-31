@@ -52,6 +52,12 @@ import { buildActiveRows, SAVINGS_VIEW_STORAGE_KEY, type ActiveRow } from "./Ove
 
 const POLL_MS = 1000;
 
+/// 透明度感知曲线：挡位是标称值，实际背景不透明度按平方根映射调实——
+/// 线性 80% 在亮色桌面上观感偏透。20→45%、40→63%、60→77%、80→89%、100→100%。
+function surfaceAlpha(level: number): number {
+  return Math.round(Math.sqrt(level) * 100);
+}
+
 /// 相位点颜色：与 PanelTrayParts 的 statusToneColor 同口径（那里未导出）。
 const statusToneColor: Record<Tone, string> = {
   neutral: "var(--ink3)",
@@ -787,11 +793,11 @@ export function PanelPage() {
           "relative z-10 flex flex-col gap-1 rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
           pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
         )}
-        // 背景按透明度挡位调淡：窗口透明，桌面从表面色后透出；
-        // 文字与图标不随挡位变，保持锐利。
+        // 背景按透明度挡位调淡（感知曲线调实）：窗口透明，桌面从表面色
+        // 后透出；文字与图标不随挡位变，保持锐利。
         style={{
-          backgroundColor: `color-mix(in oklab, var(--surface) ${Math.round(
-            opacity * 100,
+          backgroundColor: `color-mix(in oklab, var(--surface) ${surfaceAlpha(
+            opacity,
           )}%, transparent)`,
         }}
       >
@@ -1261,10 +1267,10 @@ function PanelSessionItem({
       exit={{ opacity: 0, height: 0, scale: 0.96, transition: { duration: 0.16 } }}
       transition={springs.snappy}
       className="group/sess flex shrink-0 items-center gap-2 rounded-[10px] border border-line px-2.5 py-2 shadow-[var(--shadow-control)]"
-      // 背景跟卡片主体同一挡位调淡；文字/进度条不变。
+      // 背景跟卡片主体同一挡位调淡（同一感知曲线）；文字/进度条不变。
       style={{
-        backgroundColor: `color-mix(in oklab, var(--surface) ${Math.round(
-          opacity * 100,
+        backgroundColor: `color-mix(in oklab, var(--surface) ${surfaceAlpha(
+          opacity,
         )}%, transparent)`,
       }}
     >
