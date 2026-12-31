@@ -731,9 +731,14 @@ export function PanelPage() {
     <div
       ref={contentRef}
       className={cx(
-        "flex flex-col p-2 text-ink select-none antialiased",
+        "panel-surface-text flex flex-col p-2 text-ink select-none antialiased",
         pickerOpen || opacityOpen ? "overflow-visible" : "overflow-hidden",
       )}
+      // 光晕强度跟背景同步：背景越透（挡位越低）表面色光晕越浓，
+      // 把淡灰文字从亮桌面上托出来；CSS 变量驱动，见 index.css。
+      style={
+        { "--panel-surface-alpha": surfaceAlpha(opacity) } as React.CSSProperties
+      }
     >
       <AnimatePresence mode="wait" initial={false}>
         {!snapshot ? (

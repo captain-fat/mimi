@@ -186,3 +186,15 @@ body {
     animation: none !important;
   }
 }
+
+/* 悬浮窗文字可读性：背景调淡（透明度挡位）后桌面变亮，淡灰标签
+   （text-ink3）在亮底上对比度不足。给面板内文字叠一圈与卡片表面
+   同色的细光晕（多重 text-shadow，半径随透明度挡位由 --panel-surface-alpha
+   驱动）：背景深时光晕融进背景不可见，背景浅时把字从亮底上“托”
+   出来。作用在面板根容器，内部全部文字（含 SVG 外的 HTML 文本）
+   继承生效；图标用 currentColor 不受影响。 */
+.panel-surface-text {
+  text-shadow:
+    0 0 3px color-mix(in oklab, var(--surface) calc(var(--panel-surface-alpha, 100) * 1%), transparent),
+    0 0 6px color-mix(in oklab, var(--surface) calc(var(--panel-surface-alpha, 100) * 0.7%), transparent);
+}
