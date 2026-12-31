@@ -55,6 +55,7 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", features = [
     "std",
     "objc2-core-foundation",
+    "NSEvent",
     "NSButton",
     "NSControl",
     "NSFont",
@@ -72,5 +73,15 @@ objc2-app-kit = { version = "0.3.2", features = [
 objc2-foundation = { version = "0.3.2", features = [
     "NSGeometry",
     "NSObject",
+    "NSTimer",
     "objc2-core-foundation",
 ], default-features = false }
+# 透明区点击穿透：CGEvent 合成注入（CGEventCreateMouseEvent/CGEventPost），
+# CGPoint 由 objc2-core-foundation 的 CFCGTypes 提供。
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "CFCGTypes",
+] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
+    "CGEvent",
+    "CGEventTypes",
+] }

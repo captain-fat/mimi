@@ -39,16 +39,62 @@ define_class!(
             false
         }
 
-        /// 点击穿透：只放行前端上报的可点矩形（头部行、会话停止按钮），
-        /// 矩形之外的透明区域 hitTest 返回 nil，点击落到下层窗口。
-        /// 矩形与 hitTest 的 point 统一用 AppKit 点、窗口左下原点
-        /// （前端上报时已按 devicePixelRatio 换算并翻转 Y）。
-        /// 空列表 = 整窗可点（加载期回落）。
+        /// 点击穿透：透明区的鼠标事件（类型 1–7：左/右键按下/抬起/拖拽 +
+        /// 移动）落在可点矩形之外时，整窗切 ignoresMouseEvents 并把该事件
+        /// 按同屏幕坐标合成 CGEvent 注入——窗口服务器跳过本窗口、把事件递
+        /// 给下方的任意窗口（含其他应用与桌面）。hitTest 返回 nil 只丢事件
+        /// 不会自动落到下层，所以必须在 sendEvent 层做。
+        #[unsafe(method(sendEvent:))]
+        fn send_event(&self, event: &objc2_app_kit::NSEvent) {
+            let etype = event.r#type().0;
+            // NSEventType 与 CGEventType 的 1–7 数值一致。
+            if (1..=7).contains(&etype) {
+                let point = event.locationInWindow();
+                let rects = PANEL_HIT_RECTS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                // 空矩形（加载期回落）= 整窗可点，不穿透。
+                let transparent = !rects.is_empty()
+                    && !rects.iter().any(|&[x, y, w, h]| {
+                        point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h
+                    });
+                if transparent {
+                    let window = self.ns_window();
+                    if !window.ignoresMouseEvents() {
+                        window.setIgnoresMouseEvents(true);
+                    }
+                    // 窗口坐标 → 屏幕坐标（AppKit，左下原点）。
+                    let frame = window.frame();
+                    post_mouse_cg_event(
+                        etype as u32,
+                        objc2_foundation::NSPoint::new(
+                            frame.origin.x + point.x,
+                            frame.origin.y + point.y,
+                        ),
+                        event.modifierFlags().bits(),
+                        event.clickCount() as i64,
+                    );
+                    return;
+                }
+            }
+            // super 查找从 MimiTrayPanel 的超类（NSPanel → NSWindow）起：
+            // 必须传自己的类，传 NSWindow 会跳过 NSWindow 自己的 sendEvent:
+            // （hitTest + 视图链派发的那一个）。
+            unsafe {
+                objc2::msg_send![
+                    super(self, <Self as objc2::ClassType>::class()),
+                    sendEvent: event
+                ]
+            }
+        }
+
+        /// 矩形之外 hitTest 返回 nil，WKWebView 不吃事件；矩形之内走
+        /// NSWindow 常规 hitTest 找最深视图。
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, point: objc2_foundation::NSPoint) -> *mut NSObject {
             let rects = PANEL_HIT_RECTS
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             if !rects.is_empty() {
                 let inside = rects.iter().any(|&[x, y, w, h]| {
                     point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h
@@ -59,16 +105,107 @@ define_class!(
             }
             unsafe {
                 objc2::msg_send![
-                    super(
-                        self,
-                        <objc2_app_kit::NSWindow as objc2::ClassType>::class()
-                    ),
-                    hitTest:point
+                    super(self, <Self as objc2::ClassType>::class()),
+                    hitTest: point
                 ]
+            }
+        }
+
+        /// 光标哨兵（50ms NSTimer，挂在面板自身上）：按光标位置开关整窗
+        /// 鼠标穿透。sendEvent 只接“穿透切换生效前面板仍收到事件”的漏网
+        /// 情形，常态切换靠这里：
+        /// - 光标在可点矩形内 → ignoresMouseEvents = false，头部/按钮正常收事件；
+        /// - 光标在透明区 → ignoresMouseEvents = true，窗口服务器把事件直接
+        ///   路由给下层窗口，同时注入 mouseMoved 维持下层窗口的悬停态；
+        /// - 无矩形（加载期）→ 整窗可点回落。
+        #[unsafe(method(cursorTick:))]
+        fn cursor_tick(&self, _timer: &objc2_foundation::NSTimer) {
+            let window = self.ns_window();
+            if !window.isVisible() {
+                return;
+            }
+            let rects = PANEL_HIT_RECTS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if rects.is_empty() {
+                if window.ignoresMouseEvents() {
+                    window.setIgnoresMouseEvents(false);
+                }
+                return;
+            }
+            let cursor = objc2_app_kit::NSEvent::mouseLocation();
+            let frame = window.frame();
+            let over_hit_rect = rects.iter().any(|&[x, y, w, h]| {
+                let sx = frame.origin.x + x;
+                let sy = frame.origin.y + y;
+                cursor.x >= sx && cursor.x <= sx + w && cursor.y >= sy && cursor.y <= sy + h
+            });
+            if over_hit_rect {
+                if window.ignoresMouseEvents() {
+                    window.setIgnoresMouseEvents(false);
+                }
+            } else {
+                if !window.ignoresMouseEvents() {
+                    window.setIgnoresMouseEvents(true);
+                }
+                // NSEventTypeMouseMoved = 5；注入移动事件维持下层窗口悬停态。
+                post_mouse_cg_event(5, cursor, 0, 0);
             }
         }
     }
 );
+
+#[cfg(target_os = "macos")]
+impl MimiTrayPanel {
+    /// 自身对应的 NSWindow 视图：class swap 后实例按 NSWindow 布局，
+    /// 直接 reinterpret 指针调 NSWindow 方法（define_class 的 impl 块里
+    /// 只能放 ObjC 方法，普通辅助函数得另开一个块）。
+    fn ns_window(&self) -> &NSWindow {
+        unsafe { &*(self as *const Self as *const NSWindow) }
+    }
+}
+
+/// 把鼠标事件按给定屏幕坐标（AppKit 全局，左下原点）合成 CGEvent 投递到
+/// HID 事件流：窗口服务器像处理真实硬件事件一样把它派发给光标处的窗口。
+/// 调用方已把本窗口置 ignoresMouseEvents，于是被跳过、事件落到下层窗口。
+/// NSEventType 与 CGEventType 的 1–7 数值一致（左/右键按下/抬起/拖拽 + 移动）。
+#[cfg(target_os = "macos")]
+fn post_mouse_cg_event(
+    etype: u32,
+    screen_point: objc2_foundation::NSPoint,
+    modifier_bits: usize,
+    click_count: i64,
+) {
+    use objc2_core_graphics::{
+        CGEvent, CGEventField, CGEventFlags, CGEventTapLocation, CGEventType, CGMouseButton,
+    };
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    let Some(screen) = objc2_app_kit::NSScreen::mainScreen(mtm) else {
+        return;
+    };
+    let frame = screen.frame();
+    // AppKit 全局坐标（左下原点）→ CG 全局坐标（主屏左上原点，y 向下）。
+    let cg_point = objc2_core_foundation::CGPoint {
+        x: screen_point.x,
+        y: frame.origin.y + frame.size.height - screen_point.y,
+    };
+    // 右键系类型（3/4/7）用右键，其余（含移动）用左键。
+    let button = if matches!(etype, 3 | 4 | 7) { 1 } else { 0 };
+    let Some(cg_event) =
+        CGEvent::new_mouse_event(None, CGEventType(etype), cg_point, CGMouseButton(button))
+    else {
+        return;
+    };
+    CGEvent::set_flags(Some(&cg_event), CGEventFlags(modifier_bits as u64));
+    CGEvent::set_integer_value_field(
+        Some(&cg_event),
+        CGEventField::MouseEventClickState,
+        click_count,
+    );
+    CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&cg_event));
+}
 
 /// 点击穿透的可点矩形（CSS 像素，窗口左上角原点，[x, y, w, h]）。
 /// 前端布局变化后上报；hitTest 在主线程读，Mutex 即可。
@@ -348,6 +485,25 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
             window.setLevel(NSNormalWindowLevel);
             window.setCollectionBehavior(NSWindowCollectionBehavior::empty());
         }
+        // Step 5: 光标哨兵——50ms 定时器挂在面板自身上（定时器强引用
+        // target，面板生命周期即应用生命周期）。首次 configure_panel 来自
+        // setup（主线程），定时器落在主 RunLoop；set_panel_pinned 命令后续
+        // 也会调到这里，静态锁保证只调度一次。
+        static CURSOR_WATCH_SCHEDULED: AtomicBool = AtomicBool::new(false);
+        if !CURSOR_WATCH_SCHEDULED.swap(true, Ordering::Relaxed) {
+            let target: &AnyObject = unsafe { &*(raw as *const AnyObject) };
+            let timer = unsafe {
+                objc2_foundation::NSTimer::scheduledTimerWithTimeInterval_target_selector_userInfo_repeats(
+                    0.05,
+                    target,
+                    objc2::sel!(cursorTick:),
+                    None,
+                    true,
+                )
+            };
+            // scheduledTimer 返回自动释放的定时器；泄漏句柄让它活到应用结束。
+            std::mem::forget(timer);
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -377,6 +533,9 @@ pub fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     // 窗口本身不再半透；这里只保证 tao 初始 alpha=0 的窗口上屏时不透明。
     let alpha = 1.0;
     window.setAlphaValue(alpha);
+    // 光标在透明区时哨兵会把 ignoresMouseEvents 置 true；上屏先恢复可点，
+    // 哨兵随后按光标位置再切换。
+    window.setIgnoresMouseEvents(false);
     window.orderFrontRegardless();
     window.makeKeyAndOrderFront(None);
     let frame = window.frame();
