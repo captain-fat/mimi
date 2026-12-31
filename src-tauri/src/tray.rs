@@ -321,6 +321,30 @@ fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     let window = unsafe { &*(raw as *const NSWindow) };
     window.orderFrontRegardless();
     window.makeKeyAndOrderFront(None);
+    // 诊断：alphaValue 为 0 或内容空白都会造成“窗口在屏上却看不见”。
+    // 临时涂不透明红底：能看到红块 → 窗口合成正常、问题在 webview 内容；
+    // 看不到 → 窗口层面没合成。
+    unsafe {
+        let alpha: f32 = objc2::msg_send![window, alphaValue];
+        eprintln!("[panel] show_panel_macos: alpha={alpha}");
+        use objc2_app_kit::NSColor;
+        let red = NSColor::colorWithRed_green_blue_alpha(1.0, 0.0, 0.0, 1.0);
+        window.setBackgroundColor(Some(&red));
+    }
+}
+
+/// Whether the panel has ever become the key window. A non-activating NSPanel
+/// may never become key when the main window is hidden right after the panel
+/// shows, yet tao still fires `Focused(false)`; auto-hiding on that would
+/// retract the panel the instant it appears. Only auto-hide after the panel
+/// has actually held focus at least once.
+static PANEL_HAS_BEEN_FOCUSED: AtomicBool = AtomicBool::new(false);
+
+/// Record the panel's focus transitions from the window event handler.
+pub fn set_panel_focused(focused: bool) {
+    if focused {
+        PANEL_HAS_BEEN_FOCUSED.store(true, Ordering::Relaxed);
+    }
 }
 
 /// Whether a panel that lost focus should hide now: visible and unfocused,
@@ -348,8 +372,19 @@ pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     if pinned {
         return;
     }
+    // 从未真正获得过焦点的非激活面板（主窗口紧随其后被隐藏时常见）：
+    // tao 照样发 Focused(false)，这里不能把刚上屏的面板收回去。
+    if !PANEL_HAS_BEEN_FOCUSED.load(Ordering::Relaxed) {
+        eprintln!("[panel] focus-loss ignored: panel never became key");
+        return;
+    }
+    PANEL_HAS_BEEN_FOCUSED.store(false, Ordering::Relaxed);
     let visible = panel.is_visible().unwrap_or(false);
     let focused = panel.is_focused().unwrap_or(false);
+    eprintln!(
+        "[panel] focus-loss: visible={visible} focused={focused} tray_pressed={}",
+        TRAY_LEFT_PRESSED.load(Ordering::Relaxed)
+    );
     if hides_on_focus_loss(visible, focused, TRAY_LEFT_PRESSED.load(Ordering::Relaxed)) {
         let _ = panel.hide();
     }
@@ -434,6 +469,16 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             None => (80.0, 80.0),
         };
         eprintln!("[panel] show_panel_from_main: monitor={monitor_info:?} target_frame=({x}, {y})");
+        let settings_state = app.try_state::<Arc<AppState>>();
+        eprintln!(
+            "[panel] settings: panel_opacity={:?} panel_pinned={:?}",
+            settings_state
+                .as_ref()
+                .map(|s| s.settings.read().value.panel_opacity),
+            settings_state
+                .as_ref()
+                .map(|s| s.settings.read().value.panel_pinned),
+        );
         let Ok(raw) = panel.ns_window() else {
             let _ = panel.show();
             let _ = app.emit("panel://visibility", true);
@@ -451,12 +496,14 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             let _: () = msg_send![window, setFrameOrigin:point];
             let frame = window.frame();
             eprintln!(
-                "[panel] ns_window={raw:?} class={} frame=({}, {}, {}x{})",
+                "[panel] ns_window={raw:?} class={} frame=({}, {}, {}x{}) alpha={:.2} level={}",
                 window.class().name().to_string_lossy(),
                 frame.origin.x,
                 frame.origin.y,
                 frame.size.width,
                 frame.size.height,
+                window.alphaValue(),
+                window.level(),
             );
         }
         show_panel_macos(&panel);

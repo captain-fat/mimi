@@ -349,8 +349,11 @@ pub fn run() {
                 // 面板失焦即收起，点其他位置不再延迟。唯一例外是点菜单栏
                 // 图标本身：托盘按下事件先于失焦事件到达，由托盘松手时的
                 // toggle 收起面板，避免先隐藏再被当成“未显示”而重新打开。
-                if let tauri::WindowEvent::Focused(false) = event {
-                    tray::hide_panel_on_focus_loss(window.app_handle());
+                if let tauri::WindowEvent::Focused(focused) = event {
+                    tray::set_panel_focused(*focused);
+                    if !focused {
+                        tray::hide_panel_on_focus_loss(window.app_handle());
+                    }
                 }
             }
         })
