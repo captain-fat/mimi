@@ -780,7 +780,7 @@ export function PanelPage() {
         {minimal ? (
           <div
             ref={minimalRef}
-            className="flex shrink-0 items-stretch overflow-hidden rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
+            className="flex shrink-0 items-stretch rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
           >
             {selectedMetrics.map((key, index) => (
               <PanelMinimalCell
@@ -1332,7 +1332,7 @@ function PanelMinimalCell({
   } | null;
 }) {
   const cellClass = cx(
-    "flex min-w-0 items-center gap-[5px] px-2 whitespace-nowrap",
+    "flex flex-none items-center gap-[5px] px-2 whitespace-nowrap",
     divider && "border-l border-line/70",
   );
   const labelClass = "flex-none text-[9.5px] text-ink3";
