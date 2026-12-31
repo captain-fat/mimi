@@ -39,8 +39,10 @@
 6. **发布**：产物按 `MIMI-<version>.dmg`、`MIMI-<version>-<arch>.app.tar.gz`
    （应用内更新包）及其 `.sig`、`update.json`（应用内更新 manifest）收进
    `.build/release/`；对 `MIMI-*` 产物计算 SHA-256（update.json 不在校验表内），
+   打 tag `v<version>` 并推送，调用 GitHub `releases/generate-notes` 的
+   New Contributors（`scripts/first-contributors.sh`）生成 `## 致谢` 段，
    `scripts/release-notes.sh` 生成固定格式正文，
-   打 tag `v<version>`，`gh release create` 上传产物并推送 tag 与分支。
+   `gh release create` 上传产物并推送分支。`--no-push` 不推 tag，因而跳过致谢段。
 
 选项：`--dry-run`（只打印步骤与正文预览，不写任何东西）、`--no-push`（不推远端）、
 `--skip-build`（只发已构建的产物）。
@@ -63,6 +65,7 @@ release 正文是 CHANGELOG 版本段的机器切分，所以写的时候遵守�
 <intro 段落>
 ## 重点        ← CHANGELOG 该版本段除「修复」外的全部 ### 小节，原样保留
 ## 修复        ← 「### 修复*」小节内容；没有就省略
+## 致谢        ← 首次贡献者（GitHub New Contributors）；没有就省略
 ## 安装        ← 固定文案：系统要求、dmg 用法、Gatekeeper 说明
 ## 校验        ← 产物 SHA-256 表（自动生成）
 ## 完整变更    ← 与上一个 tag 的 compare 链接（自动生成）

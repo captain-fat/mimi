@@ -1,7 +1,8 @@
 #!/bin/bash
 # 从 CHANGELOG 的某个版本段生成固定格式的 release 正文（不含标题行）。
 #
-#   scripts/release-notes.sh 2.2.0 [--prev v2.1.0] [--sha NAME=HASH]...
+#   scripts/release-notes.sh 2.2.0 [--prev v2.1.0] [--sha NAME=HASH]... \
+#       [--new-contributor LOGIN=URL]...
 #   scripts/release-notes.sh unreleased        # 发版前预览 [Unreleased] 段
 #
 # 固定格式（与 v2.1.0 起的 release 一致，见 docs/release.md）：
@@ -9,6 +10,7 @@
 #   <intro 段落>
 #   ## 重点      ← CHANGELOG 该版本段里除「修复」外的全部 ### 小节，原样
 #   ## 修复      ← 「### 修复*」小节的内容；没有就整段省略
+#   ## 致谢      ← 首次贡献者（--new-contributor）；没有就省略
 #   ## 安装      ← 固定文案
 #   ## 校验      ← 产物 SHA-256 表；没传 --sha 就省略
 #   ## 完整变更  ← 与上一个 tag 的 compare 链接；没传 --prev 就省略
@@ -19,17 +21,20 @@ shift
 
 PREV=""
 SHAS=()
+CONTRIBUTORS=()
 while [ $# -gt 0 ]; do
     case "$1" in
         --prev) PREV="${2:?--prev needs a tag}"; shift 2 ;;
         --sha) SHAS+=("${2:?--sha needs NAME=HASH}"); shift 2 ;;
+        --new-contributor) CONTRIBUTORS+=("${2:?--new-contributor needs LOGIN=URL}"); shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
 
 [ -f "$ROOT/CHANGELOG.md" ] || { echo "error: CHANGELOG.md is missing" >&2; exit 1; }
 
-# macOS 的 BWK awk 拒绝 -v 值里的换行：SHA 表是多行的，改经环境变量传入。
+# macOS 的 BWK awk 拒绝 -v 值里的换行：SHA 表与致谢名单是多行的，改经环境变量传入。
+CONTRIBUTORSTR="$(printf '%s\n' "${CONTRIBUTORS[@]+"${CONTRIBUTORS[@]}"}")" \
 SHASTR="$(printf '%s\n' "${SHAS[@]+"${SHAS[@]}"}")" awk -v ver="$VERSION" -v prev="$PREV" '
 BEGIN {
     insec = 0; started = 0; sub_mode = "";
@@ -73,6 +78,17 @@ END {
     if (intro != "") printf "%s", intro;
     if (upd != "") printf "%s", upd;
     if (fix != "") printf "%s", fix;
+
+    n = split(ENVIRON["CONTRIBUTORSTR"], contribs, "\n");
+    if (n > 0 && contribs[1] != "") {
+        printf "## 致谢\n\n";
+        for (i = 1; i <= n; i++) {
+            if (contribs[i] == "") continue;
+            eq = index(contribs[i], "=");
+            printf "- @%s 首次贡献：%s\n", substr(contribs[i], 1, eq - 1), substr(contribs[i], eq + 1);
+        }
+        printf "\n";
+    }
 
     printf "## 安装\n\n";
     printf "需要 Apple Silicon Mac 与 macOS 12.0 或更新版本。应用使用 ad-hoc 签名、";
