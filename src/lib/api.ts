@@ -87,9 +87,10 @@ export const api = {
   setPanelOpacity: (opacity: number) =>
     call<void>("set_panel_opacity", { opacity }),
 
-  /// 悬浮窗动态宽度：极简模式指标多时加宽窗口适配单行。
-  setPanelWidth: (width: number) =>
-    call<void>("set_panel_width", { width }),
+  /// 悬浮窗动态尺寸：高度随内容、宽度随极简模式指标数走，一次同步避免
+  /// 两个命令互相覆盖。
+  setPanelSize: (width: number, height: number) =>
+    call<void>("set_panel_size", { width, height }),
 
   updateSettings: (settings: Settings) =>
     call<Settings>("update_settings", { settings }),

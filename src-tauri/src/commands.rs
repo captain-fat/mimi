@@ -2035,11 +2035,13 @@ pub fn set_panel_dragging(dragging: bool) {
     crate::tray::set_panel_dragging(dragging);
 }
 
-/// 悬浮窗动态高度：前端按内容（头部 + 指标网格 + 活跃会话 + 底缘）量出
-/// 目标高度后调这个命令，窗口高度跟着内容走，底部贴住活跃会话下方。
-/// clamp 在 240–720 之间，避免异常读数把窗口拉飞。
+/// 悬浮窗动态尺寸：高度随内容（头部+指标+活跃会话+底缘）、宽度随极简
+/// 模式指标数走。前端量出内容宽高后一次调这个命令，避免高度/宽度两个
+/// 命令互相覆盖（各自 set_size 会把另一维拉回默认）。clamp：高 240–720、
+/// 宽 420–900。
 #[tauri::command]
-pub fn set_panel_height(app: tauri::AppHandle, height: f64) {
+pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
+    let width = width.clamp(420.0, 900.0);
     let height = height.clamp(240.0, 720.0);
     let handle = app.clone();
     let app_for_task = app.clone();
@@ -2047,22 +2049,7 @@ pub fn set_panel_height(app: tauri::AppHandle, height: f64) {
         let Some(panel) = app_for_task.get_webview_window("panel") else {
             return;
         };
-        let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(420.0, height)));
-    });
-}
-
-/// 悬浮窗动态宽度：极简模式指标多时单行变宽，前端量出内容宽度后调这个
-/// 命令加宽窗口适配；普通模式回落到 420。clamp 在 420–900 之间。
-#[tauri::command]
-pub fn set_panel_width(app: tauri::AppHandle, width: f64) {
-    let width = width.clamp(420.0, 900.0);
-    let handle = app.clone();
-    let app_for_task = app.clone();
-    let _ = handle.run_on_main_thread(move || {
-        let Some(panel) = app_for_task.get_webview_window("panel") else {
-            return;
-        };
-        let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, 560.0)));
+        let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
     });
 }
 

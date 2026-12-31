@@ -136,33 +136,28 @@ export function PanelPage() {
     cpuTempC: number | null;
     gpuTempC: number | null;
   } | null>(null);
-  // 窗口高度随内容走：量内容高度后同步给后端 set_panel_height，
-  // 卡片底部贴住活跃会话下方，窗口底部不再有空白。activeRows /
-  // selectedMetrics 在下方才定义，依赖数组不用它们，ResizeObserver
-  // 自身会捕获内容变化。
+  // 窗口尺寸随内容走：高度 = 内容高（头部+指标+活跃会话+底缘），宽度 =
+  // 极简模式量窄条内容宽（指标多时加宽适配），普通模式回落 420。一次
+  // set_panel_size 同步两维，避免高度/宽度两个命令互相覆盖。
   const contentRef = useRef<HTMLDivElement | null>(null);
-  const lastHeightRef = useRef(0);
-  // 极简模式单行窄条：量内容宽度后同步 set_panel_width，指标多时窗口
-  // 加宽适配；普通模式回落 420。
   const minimalRef = useRef<HTMLDivElement | null>(null);
-  const lastWidthRef = useRef(0);
+  const lastSizeRef = useRef({ width: 0, height: 0 });
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const el = contentRef.current;
     if (!el) return;
     const sync = () => {
       const height = Math.ceil(el.getBoundingClientRect().height);
-      if (height > 0 && Math.abs(height - lastHeightRef.current) >= 2) {
-        lastHeightRef.current = height;
-        void invoke("set_panel_height", { height }).catch(() => undefined);
-      }
-      // 宽度：极简模式量窄条内容宽（+窗口内边距与卡片边距），普通模式
-      // 回落 420。
       const bar = minimalRef.current;
-      const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 24 : 420;
-      if (Math.abs(width - lastWidthRef.current) >= 2) {
-        lastWidthRef.current = width;
-        void invoke("set_panel_width", { width }).catch(() => undefined);
+      // 极简模式：窄条 scrollWidth + 窗口内边距(p-2=8×2) + 卡片内边距(p-2.5=10×2)
+      const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 36 : 420;
+      const prev = lastSizeRef.current;
+      if (
+        (height > 0 && Math.abs(height - prev.height) >= 2) ||
+        Math.abs(width - prev.width) >= 2
+      ) {
+        lastSizeRef.current = { width, height };
+        void invoke("set_panel_size", { width, height }).catch(() => undefined);
       }
     };
     sync();
