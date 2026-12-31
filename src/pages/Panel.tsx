@@ -188,17 +188,6 @@ export function PanelPage() {
     [settings],
   );
 
-  const handleOpacityChange = useCallback(
-    (value: number) => {
-      setOpacity(value);
-      if (!settings) return;
-      void api
-        .updateSettings({ ...settings, panelOpacity: value })
-        .catch(() => undefined);
-    },
-    [settings],
-  );
-
   // 面板每次显示（窗口获得焦点或从隐藏变为可见）都重新拉取 snapshot 与
   // 米器，打开时看到的不是上次隐藏前的旧数字。
   useEffect(() => {
@@ -751,8 +740,8 @@ export function PanelPage() {
           ))}
         </div>
 
-        {/* 活跃会话：有任务时才出现，高度随任务数自适应（超出 220px
-            内部滚动）；空闲时整块不渲染，不占任何空间。 */}
+        {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）
+            + 退出小按钮。透明度滑杆已移除（alpha 仍由设置同步）。 */}
         {activeRows.length > 0 ? (
           <TraySessionList
             maxVisible={Infinity}
@@ -773,25 +762,7 @@ export function PanelPage() {
           </TraySessionList>
         ) : null}
 
-        {/* 底部工具条：透明度滑杆 + 退出（v7 设计里没有引擎控制按钮，
-            退出收进这里的小图标）。会话区空闲时整块不渲染，mt-auto
-            把工具条压到卡片底部。 */}
-        <div className="mt-auto flex shrink-0 items-center gap-2 px-1 pt-1">
-          <span className="shrink-0 text-[10px] text-ink3">{t("panel.opacity")}</span>
-          <input
-            type="range"
-            min={30}
-            max={100}
-            value={Math.round(opacity * 100)}
-            onChange={(event) =>
-              handleOpacityChange(Number(event.target.value) / 100)
-            }
-            className="h-[3px] flex-1 cursor-pointer appearance-none rounded-full bg-white/15 accent-[var(--accent)] [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-ink"
-            aria-label={t("panel.opacity")}
-          />
-          <span className="num w-8 shrink-0 text-right text-[10px] text-ink3">
-            {Math.round(opacity * 100)}%
-          </span>
+        <div className="mt-auto flex shrink-0 items-center justify-end px-1 pt-1">
           <button
             type="button"
             title={t("panel.quit")}
