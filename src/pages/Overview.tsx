@@ -70,7 +70,8 @@ type RequestFilter = "all" | "chat" | "api";
 const METRICS_POLL_MS = 1000;
 
 // 已节省卡的视图偏好（total/today），与 updater.ts 的渠道选择同模式。
-const SAVINGS_VIEW_STORAGE_KEY = "mimi.overview.savingsView";
+// 导出供悬浮窗读同一键跟随（悬浮窗只展示，不改写）。
+export const SAVINGS_VIEW_STORAGE_KEY = "mimi.overview.savingsView";
 
 function tokenPair(done: number, total: number): string {
   if (total >= 100000) {

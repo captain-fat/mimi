@@ -31,6 +31,7 @@ import {
   rate,
   tokens,
   tokensShort,
+  todayKey,
 } from "../lib/format";
 import {
   appendSeriesPoint,
@@ -47,7 +48,7 @@ import {
 } from "../lib/panelMetrics";
 import type { EngineView, MetricsSnapshot, RateSample } from "../lib/types";
 import { useApp } from "../store";
-import { buildActiveRows, type ActiveRow } from "./Overview";
+import { buildActiveRows, SAVINGS_VIEW_STORAGE_KEY, type ActiveRow } from "./Overview";
 
 const POLL_MS = 1000;
 
@@ -549,17 +550,63 @@ export function PanelPage() {
     return { rate: Math.min(1, cached / prompt), source: "recent" };
   }, [running, runtime?.cacheHitRate, live.recent]);
 
-  // 已节省：与概览卡同一公式（usage.days 累计 × 三价）。
+  // 已节省视图跟随概览卡：读同一个 localStorage 键（total/today），
+  // 概览切到今日时悬浮窗也显今日；storage 事件跨窗口同步，面板重新
+  // 获得焦点时也补读一次（storage 事件在部分 WKWebView 配置下不跨窗）。
+  const [savingsView, setSavingsView] = useState<"total" | "today">(() => {
+    try {
+      return localStorage.getItem(SAVINGS_VIEW_STORAGE_KEY) === "today"
+        ? "today"
+        : "total";
+    } catch {
+      return "total";
+    }
+  });
+  useEffect(() => {
+    const readView = () => {
+      try {
+        setSavingsView(
+          localStorage.getItem(SAVINGS_VIEW_STORAGE_KEY) === "today"
+            ? "today"
+            : "total",
+        );
+      } catch {
+        // 忽略：读不到就维持当前视图。
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SAVINGS_VIEW_STORAGE_KEY) readView();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", readView);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", readView);
+    };
+  }, []);
+
+  // 已节省：与概览卡同一公式（usage.days 累计 × 三价）；概览切到今日
+  // 时只算今天的台账记录（没有今天记录时全记 0）。
   const savingsInfo = useMemo(() => {
     const settings = snapshot?.settings;
-    const totals = Object.values(live.usage.days).reduce(
-      (sum, day) => ({
-        prompt: sum.prompt + day.promptTokens,
-        cached: sum.cached + Math.min(day.cachedTokens ?? 0, day.promptTokens),
-        completion: sum.completion + day.completionTokens,
-      }),
-      { prompt: 0, cached: 0, completion: 0 },
-    );
+    const todayRecord = live.usage.days[todayKey()];
+    const totals =
+      savingsView === "today"
+        ? {
+            prompt: todayRecord?.promptTokens ?? 0,
+            cached: todayRecord
+              ? Math.min(todayRecord.cachedTokens ?? 0, todayRecord.promptTokens)
+              : 0,
+            completion: todayRecord?.completionTokens ?? 0,
+          }
+        : Object.values(live.usage.days).reduce(
+            (sum, day) => ({
+              prompt: sum.prompt + day.promptTokens,
+              cached: sum.cached + Math.min(day.cachedTokens ?? 0, day.promptTokens),
+              completion: sum.completion + day.completionTokens,
+            }),
+            { prompt: 0, cached: 0, completion: 0 },
+          );
     const inputPrice = settings?.inputPrice ?? 0;
     const outputPrice = settings?.outputPrice ?? 0;
     const cacheDiscount = settings?.cacheDiscount ?? 0;
@@ -577,7 +624,7 @@ export function PanelPage() {
       yuan,
       totalTokens: totals.prompt + totals.completion,
     };
-  }, [live.usage.days, snapshot?.settings]);
+  }, [live.usage.days, snapshot?.settings, savingsView]);
 
   // 选中指标集合：设置空数组回落默认。
   const selectedMetrics = useMemo(
