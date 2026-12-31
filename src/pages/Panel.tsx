@@ -734,7 +734,7 @@ export function PanelPage() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
                     transition={{ duration: 0.14, ease: easings.out }}
-                    className="absolute right-0 top-7 z-30 w-[150px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
+                    className="absolute right-0 bottom-7 z-30 w-[150px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
                   >
                     {PANEL_METRIC_ORDER.map((key) => (
                       <label
