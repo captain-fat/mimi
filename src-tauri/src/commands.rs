@@ -2035,6 +2035,22 @@ pub fn set_panel_dragging(dragging: bool) {
     crate::tray::set_panel_dragging(dragging);
 }
 
+/// 悬浮窗动态高度：前端按内容（头部 + 指标网格 + 活跃会话 + 底缘）量出
+/// 目标高度后调这个命令，窗口高度跟着内容走，底部贴住活跃会话下方。
+/// clamp 在 240–720 之间，避免异常读数把窗口拉飞。
+#[tauri::command]
+pub fn set_panel_height(app: tauri::AppHandle, height: f64) {
+    let height = height.clamp(240.0, 720.0);
+    let handle = app.clone();
+    let app_for_task = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let Some(panel) = app_for_task.get_webview_window("panel") else {
+            return;
+        };
+        let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(420.0, height)));
+    });
+}
+
 /// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步
 /// invoke 到达主线程时 mousedown 已派发完毕、currentEvent 为 nil，拖拽
 /// 空转（日志实证：拖动期间无 Moved 事件）。这里自己合成一个

@@ -134,6 +134,27 @@ export function PanelPage() {
     cpuTempC: number | null;
     gpuTempC: number | null;
   } | null>(null);
+  // 窗口高度随内容走：量内容高度后同步给后端 set_panel_height，
+  // 卡片底部贴住活跃会话下方，窗口底部不再有空白。activeRows /
+  // selectedMetrics 在下方才定义，依赖数组不用它们，ResizeObserver
+  // 自身会捕获内容变化。
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const lastHeightRef = useRef(0);
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const el = contentRef.current;
+    if (!el) return;
+    const sync = () => {
+      const height = Math.ceil(el.getBoundingClientRect().height);
+      if (height <= 0 || Math.abs(height - lastHeightRef.current) < 2) return;
+      lastHeightRef.current = height;
+      void invoke("set_panel_height", { height }).catch(() => undefined);
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [snapshot]);
 
   // 设置到达后同步钉住与透明度到窗口；用户改动时写回设置。
   const settings = snapshot?.settings;
@@ -552,7 +573,10 @@ export function PanelPage() {
   const isPulsing = runtime?.state === "starting" || runtime?.state === "loading";
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden p-2 text-ink select-none antialiased">
+    <div
+      ref={contentRef}
+      className="flex flex-col overflow-hidden p-2 text-ink select-none antialiased"
+    >
       <AnimatePresence mode="wait" initial={false}>
         {!snapshot ? (
           <motion.div
@@ -563,7 +587,7 @@ export function PanelPage() {
             initial={{ y: 4 }}
             animate={{ y: 0 }}
             transition={{ duration: 0.18, ease: easings.out }}
-            className="surface-card flex flex-1 flex-col items-center justify-center gap-2 rounded-card px-4 text-[12px] text-ink3"
+            className="surface-card flex flex-col items-center justify-center gap-2 rounded-card px-4 py-6 text-[12px] text-ink3"
           >
             {fatal ? (
               <p className="text-center leading-5 text-bad">{fatal}</p>
@@ -580,15 +604,15 @@ export function PanelPage() {
             initial={{ y: 4 }}
             animate={{ y: 0 }}
             transition={{ duration: 0.22, ease: easings.out }}
-            className="flex min-h-0 flex-1 flex-col"
+            className="flex flex-col"
           >
     <GlowFrame
       active={running}
       radius={16}
-      className="flex min-h-0 flex-1 flex-col"
-      // 卡片固定为窗口高度、不滚动：会话列表之外的区块全部 shrink-0，
-      // 剩余高度全部让给活跃会话列表（列表内部滚动）。
-      innerClassName="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden bg-surface p-2.5 shadow-[var(--shadow-card)]"
+      className="flex flex-col"
+      // 卡片高度随内容走：头部 + 指标网格 + 活跃会话 + 退出行，底部
+      // 贴住内容；窗口高度由 contentRef 量出后同步（set_panel_height）。
+      innerClassName="flex flex-col gap-1 overflow-hidden bg-surface p-2.5 shadow-[var(--shadow-card)]"
     >
         {/* 顶部单行拖拽栏（v7 设计）：品牌点 + MIMI + 引擎 chip + 模型
             chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
@@ -762,7 +786,7 @@ export function PanelPage() {
           </TraySessionList>
         ) : null}
 
-        <div className="mt-auto flex shrink-0 items-center justify-end px-1 pt-1">
+        <div className="flex shrink-0 items-center justify-end px-1 pt-1">
           <button
             type="button"
             title={t("panel.quit")}
