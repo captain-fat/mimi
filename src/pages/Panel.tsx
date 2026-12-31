@@ -154,8 +154,17 @@ export function PanelPage() {
       const pickerHeight = picker && pickerOpen ? Math.ceil(picker.getBoundingClientRect().height) + 8 : 0;
       const height = Math.ceil(el.getBoundingClientRect().height) + pickerHeight;
       const bar = minimalRef.current;
-      // 极简模式：窄条 scrollWidth + 窗口内边距(p-2=8×2) + 卡片内边距(p-2.5=10×2)
-      const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 36 : 420;
+      // 极简模式：量窄条内容的自然总宽（格子 flex-none 不压缩，offsetWidth
+      // 求和就是内容真实宽），加窗口内边距(p-2=8×2)+卡片内边距(p-2.5=10×2)
+      // +窄条自身边框/内边距(≈4)。scrollWidth 量的是被窗口压后的宽，不可靠。
+      let barWidth = 0;
+      if (minimal && bar) {
+        for (const child of Array.from(bar.children)) {
+          barWidth += (child as HTMLElement).offsetWidth;
+        }
+        barWidth += 4;
+      }
+      const width = minimal && bar ? barWidth + 36 : 420;
       const prev = lastSizeRef.current;
       // 诊断：窄条量宽日志。
       console.log(`[panel] size sync: width=${width} height=${height} bar=${Boolean(bar)} minimal=${minimal} picker=${pickerHeight}`);
