@@ -473,7 +473,7 @@ fn remembered_origin<R: tauri::Runtime>(
 /// 拖拽结束后的位置写回：下一次显示面板优先回到这里（夹在当前屏幕
 /// 工作区内）。persist 是小 JSON 文件，主线程同步写可接受。
 #[cfg(target_os = "macos")]
-fn remember_panel_position<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
+pub fn remember_panel_position<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     let Some(state) = panel.app_handle().try_state::<Arc<AppState>>() else {
         return;
     };
@@ -489,6 +489,21 @@ fn remember_panel_position<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     settings.panel_position = Some([frame.origin.x, frame.origin.y]);
     let mut store = state.settings.write();
     let _ = store.update(settings);
+}
+
+/// 拖动中的节流写回：Moved 事件每次鼠标移动都发，直接落盘太频繁；
+/// 300ms 内最多持久化一次，拖完最后一段由拖拽结束后的补写或下次
+/// 显示前的自然停留兜底（丢最后一小截位移可接受）。
+#[cfg(target_os = "macos")]
+pub fn remember_panel_position_throttled<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
+    static LAST_SAVED_MS: AtomicU64 = AtomicU64::new(0);
+    let now = panel_now_ms();
+    let last = LAST_SAVED_MS.load(Ordering::Relaxed);
+    if last > 0 && now.saturating_sub(last) < 300 {
+        return;
+    }
+    LAST_SAVED_MS.store(now, Ordering::Relaxed);
+    remember_panel_position(panel);
 }
 
 fn panel_now_ms() -> u64 {
