@@ -495,26 +495,26 @@ export function PanelPage() {
   );
 
   // 点击穿透区域上报：把带 data-panel-hit 的元素（头部行、会话停止
-  // 按钮）的矩形发给 Rust，NSPanel 的 hitTest 只放行这些矩形，透明区
-  // 点击落到下层窗口。口径统一到 AppKit 点、窗口左下原点：CSS 像素
-  // × devicePixelRatio，Y 翻转（窗口高 - 底边）。hitTest 的 point 就是
-  // 这个坐标系，数值直接比较。空列表 = 整窗可点（加载期回落）。
+  // 按钮、两个弹层）的矩形发给 Rust，NSPanel 的 hitTest 只放行这些矩形，
+  // 透明区点击落到下层窗口。口径：WKWebView 的 CSS 像素与 AppKit 点
+  // 1:1（无缩放，set_panel_size 用同一口径量高即证），不乘 dpr；Y 翻转
+  // 为底边距窗口底（AppKit 左下原点），与 hitTest 的 point 同坐标系直接
+  // 比较。空列表 = 整窗可点（加载期回落）。
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const report = () => {
       const root = contentRef.current;
       if (!root) return;
-      const dpr = window.devicePixelRatio || 1;
       const winHeight = window.innerHeight;
       const rects = Array.from(
         root.querySelectorAll<HTMLElement>("[data-panel-hit]"),
       ).map((el) => {
         const r = el.getBoundingClientRect();
         // AppKit 点、窗口左下原点：x 同向，y 翻转为底边距窗口底。
-        const x = r.x * dpr;
-        const w = r.width * dpr;
-        const h = r.height * dpr;
-        const y = (winHeight - r.bottom) * dpr;
+        const x = r.x;
+        const w = r.width;
+        const h = r.height;
+        const y = winHeight - r.bottom;
         return [x, y, w, h] as [number, number, number, number];
       });
       void invoke("set_panel_click_regions", { regions: rects }).catch(
@@ -956,6 +956,7 @@ export function PanelPage() {
                   <motion.div
                     ref={opacityRef}
                     key="opacity-menu"
+                    data-panel-hit
                     initial={{ opacity: 0, y: -4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
@@ -1046,6 +1047,7 @@ export function PanelPage() {
                   <motion.div
                     ref={pickerRef}
                     key="metric-picker"
+                    data-panel-hit
                     initial={{ opacity: 0, y: -4, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
