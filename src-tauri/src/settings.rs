@@ -69,6 +69,10 @@ pub struct Settings {
     /// on Overview; `"done"` / `"dismissed"` never show it again. Settings files
     /// written before settings_version 2 migrate to `"done"` so upgrades stay quiet.
     pub onboarding: String,
+    /// Hides the chat page: the page switcher drops the chat option and the
+    /// overview's "go to chat" button disappears. ⌘N still creates a chat.
+    #[serde(default)]
+    pub hide_chat_page: bool,
 }
 
 impl Default for Settings {
@@ -104,6 +108,7 @@ impl Default for Settings {
             active_voice_id: Some(crate::voices::DEFAULT_VOICE_ID.into()),
             speech_style: DEFAULT_SPEECH_STYLE.into(),
             onboarding: "pending".into(),
+            hide_chat_page: false,
         }
     }
 }

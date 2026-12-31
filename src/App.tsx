@@ -159,7 +159,9 @@ function MainApp() {
       if (targetPage) {
         event.preventDefault();
         state.setCommandPaletteOpen(false);
-        state.setPage(targetPage);
+        // 隐藏对话页时 ⌘1 不再落到对话页，改回概览。
+        const hideChat = state.snapshot?.settings?.hideChatPage ?? false;
+        state.setPage(targetPage === "chat" && hideChat ? "overview" : targetPage);
       }
     };
     window.addEventListener("keydown", onKeyDown);

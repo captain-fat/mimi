@@ -44,6 +44,8 @@ export default {
   // general — toggles
   reduceMotion: "Reduce motion",
   reduceMotionDetail: "Turns off fade-in, breathing, and orbit animations",
+  hideChatPage: "Hide chat page",
+  hideChatPageDetail: "Removes chat from the page switcher and hides the overview's go-chat button; ⌘N still starts a new chat",
   launchAtLogin: "Launch at login",
   launchAtLoginDetail: "Add to macOS login items",
   trayIcon: "Menu bar icon",

@@ -720,7 +720,7 @@ export function OverviewPage() {
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <AnimatePresence mode="wait" initial={false}>
-                {running ? (
+                {running && settings.hideChatPage ? null : running ? (
                   <motion.div
                     key="go-chat"
                     initial={{ y: 3 }}
