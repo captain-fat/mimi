@@ -85,7 +85,7 @@ pub struct Settings {
     /// 悬浮窗钉住：true 时面板常驻置顶、失焦不隐藏；false 时维持菜单栏
     /// 临时面板行为（失焦即收起）。置顶开关本身由窗口运行时控制，这里只
     /// 记住用户的选择。
-    #[serde(default)]
+    #[serde(default = "default_panel_pinned")]
     pub panel_pinned: bool,
     /// 悬浮窗显示的指标集合（键与前端 PANEL_METRICS 一致）。空数组 = 用默认集。
     #[serde(default)]
@@ -97,6 +97,12 @@ pub struct Settings {
 
 fn default_panel_opacity() -> f64 {
     1.0
+}
+
+/// 钉住默认开（v7 设计的 📌 on 态）：悬浮窗常驻，失焦不收起；
+/// 用户取消钉住后恢复“点其他位置即收起”。
+fn default_panel_pinned() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -136,7 +142,7 @@ impl Default for Settings {
             input_price: 0.0,
             output_price: 0.0,
             cache_discount: 0.0,
-            panel_pinned: false,
+            panel_pinned: true,
             panel_metrics: Vec::new(),
             panel_opacity: 1.0,
         }

@@ -2,12 +2,7 @@
 // Namespace: panel — English translations of the zh keys.
 export default {
   loading: "Loading…",
-  showMain: "Show MIMI",
   quit: "Quit",
-  copyGateway: "Copy gateway URL",
-  copyFailed: "Copy failed",
-  startEngine: "Start engine",
-  stopEngine: "Stop engine",
   toggleFloating: "Toggle floating panel",
   pin: "Pin floating panel",
   unpin: "Unpin floating panel",

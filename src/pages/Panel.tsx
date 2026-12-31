@@ -10,7 +10,6 @@ import { useTranslation } from "react-i18next";
 
 import { EngineMark } from "../components/Brand";
 import {
-  copyText,
   cx,
   easings,
   GlowFrame,
@@ -23,14 +22,8 @@ import {
   toast,
   type Tone,
 } from "midou-ui";
-import {
-  TrayActionButton,
-  TrayActionGrid,
-  TrayHeader,
-  TraySessionList,
-} from "../components/PanelTrayParts";
+import { TrayHeader, TraySessionList } from "../components/PanelTrayParts";
 import { api, errorMessage } from "../lib/api";
-import { isImageModel } from "../lib/capabilities";
 import {
   displayModel,
   duration,
@@ -115,7 +108,6 @@ export function PanelPage() {
   const fatal = useApp((state) => state.fatal);
   const selectedEngineId = useApp((state) => state.selectedEngine);
   const selectedModel = useApp((state) => state.selectedModel);
-  const selectEngine = useApp((state) => state.selectEngine);
   const engineThroughput = useApp((state) => state.engineThroughput);
   // 解码速率读 store 的共享稳定管线，与概览大卡、顶栏保持同一份数字。
   const decodeLive = useApp((state) => state.liveDecodeRate);
@@ -128,16 +120,14 @@ export function PanelPage() {
     usedBytes: number;
     totalBytes: number;
   } | null>(null);
-  const [powerBusy, setPowerBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [prefillSeries, setPrefillSeries] = useState<RateSample[]>([]);
   const prefillSeriesRef = useRef<RateSample[]>([]);
   const prefillValueRef = useRef<number | null>(null);
   const lastRefreshRef = useRef(0);
-  const copyTimerRef = useRef<number | null>(null);
-  // 悬浮窗专属状态：钉住、透明度、指标选择弹层、系统读数（CPU/GPU/温度）。
-  const [pinned, setPinned] = useState(false);
+  // 悬浮窗专属状态：钉住（默认开，失焦不收起）、透明度、指标选择弹层、
+  // 系统读数（CPU/GPU/温度）。
+  const [pinned, setPinned] = useState(true);
   const [opacity, setOpacity] = useState(1);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [systemReadings, setSystemReadings] = useState<{
@@ -315,14 +305,6 @@ export function PanelPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
   const engines = snapshot?.engines ?? [];
   const runningEngine =
     engines.find((row) => row.runtime.state === "ready") ??
@@ -346,10 +328,6 @@ export function PanelPage() {
     engine?.lastModel ??
     selectedModel ??
     null;
-  const powerOn =
-    runtime?.state === "ready" ||
-    runtime?.state === "starting" ||
-    runtime?.state === "loading";
 
   const live: MetricsSnapshot = metrics ?? snapshot?.metrics ?? EMPTY_METRICS;
   const activeCount = running
@@ -538,10 +516,6 @@ export function PanelPage() {
     [snapshot?.settings?.panelMetrics],
   );
 
-  const gatewayBase =
-    snapshot?.gateway.baseUrl ||
-    `http://127.0.0.1:${snapshot?.settings.gatewayPort ?? 9000}/v1`;
-
   const handleShowMain = () => {
     setActionError(null);
     // 面板可见时走切换命令：收起面板并回主窗口（与顶栏按钮同一套状态机）。
@@ -557,23 +531,6 @@ export function PanelPage() {
     );
   };
 
-  const handleCopyGateway = useCallback(async () => {
-    const ok = await copyText(gatewayBase);
-    if (!ok) {
-      setActionError(t("panel.copyFailed"));
-      return;
-    }
-    setActionError(null);
-    setCopied(true);
-    if (copyTimerRef.current !== null) {
-      window.clearTimeout(copyTimerRef.current);
-    }
-    copyTimerRef.current = window.setTimeout(() => {
-      setCopied(false);
-      copyTimerRef.current = null;
-    }, 1600);
-  }, [gatewayBase, t]);
-
   const handleStopRequest = async (id: string) => {
     try {
       if (await api.cancelRequest(id)) {
@@ -581,38 +538,6 @@ export function PanelPage() {
       }
     } catch (error) {
       setActionError(errorMessage(error));
-    }
-  };
-
-  const handlePower = async () => {
-    if (!engine) return;
-    setActionError(null);
-    setPowerBusy(true);
-    try {
-      if (powerOn) {
-        await api.stopEngine(engine.id);
-      } else {
-        const modelId =
-          [engine.lastModel, ...engine.models.map((row) => row.id)].find(
-            (id) =>
-              Boolean(id) &&
-              !isImageModel(engine.models.find((row) => row.id === id)),
-          ) ?? null;
-        if (!modelId) {
-          setActionError(
-            engine.models.length === 0
-              ? t("engines.downloadModelFirst")
-              : t("engines.imageOnlyNotice"),
-          );
-          return;
-        }
-        selectEngine(engine.id, modelId);
-        await api.startEngine(engine.id, modelId);
-      }
-    } catch (error) {
-      setActionError(errorMessage(error));
-    } finally {
-      setPowerBusy(false);
     }
   };
 
@@ -779,35 +704,6 @@ export function PanelPage() {
             </div>
           </div>
 
-          <TrayActionGrid cols={2} className="gap-1">
-            <TrayActionButton
-              icon="external"
-              label={t("panel.showMain")}
-              variant="accent"
-              onClick={handleShowMain}
-            />
-            <TrayActionButton
-              icon={powerOn ? "stop" : "play"}
-              label={powerOn ? t("panel.stopEngine") : t("panel.startEngine")}
-              variant={powerOn ? "default" : "accent"}
-              loading={powerBusy}
-              disabled={!engine}
-              onClick={() => void handlePower()}
-            />
-            <TrayActionButton
-              icon={copied ? "check" : "copy"}
-              label={copied ? t("common.copied") : t("panel.copyGateway")}
-              active={copied}
-              onClick={() => void handleCopyGateway()}
-            />
-            <TrayActionButton
-              icon="power"
-              label={t("panel.quit")}
-              variant="danger"
-              onClick={handleQuit}
-            />
-          </TrayActionGrid>
-
           <AnimatePresence initial={false}>
             {actionError ? (
               <motion.div
@@ -892,7 +788,8 @@ export function PanelPage() {
           ))}
         </TraySessionList>
 
-        {/* 底部工具条：透明度滑杆 */}
+        {/* 底部工具条：透明度滑杆 + 退出（v7 设计里没有引擎控制按钮，
+            退出收进这里的小图标）。 */}
         <div className="flex shrink-0 items-center gap-2 px-1 pt-1">
           <span className="shrink-0 text-[10px] text-ink3">{t("panel.opacity")}</span>
           <input
@@ -909,6 +806,15 @@ export function PanelPage() {
           <span className="num w-8 shrink-0 text-right text-[10px] text-ink3">
             {Math.round(opacity * 100)}%
           </span>
+          <button
+            type="button"
+            title={t("panel.quit")}
+            aria-label={t("panel.quit")}
+            onClick={handleQuit}
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink"
+          >
+            <Icon name="power" size={11} />
+          </button>
         </div>
       </GlowFrame>
           </motion.div>
