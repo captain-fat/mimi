@@ -248,9 +248,18 @@ export function PanelPage() {
     });
   }, [settings]);
 
-  // 头部拖拽：data-tauri-drag-region 的原生拖拽区对子元素不生效，而头部
-  // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。与主窗口顶栏同一
-  // 套 JS 兜底：左键按下、目标不是按钮类控件时调 startDragging()。
+  // 头部拖拽：左键按下、目标不是按钮类控件时调 drag_panel 命令原生拖拽。
+  // 不走 getCurrentWindow().startDragging()（tao 路径）的两个坑：
+  // 1) tao 的 drag_window 拿 NSApp.currentEvent 喂 performWindowDragWithEvent，
+  //    IPC 晚到（快速点击）时 mousedown 已派发完、currentEvent 是 mouseUp，
+  //    AppKit 照样开一个模态拖拽循环——窗口抓住点击点贴住鼠标滑行，直到
+  //    下一次点击才松手（实测：点标题栏空白处后窗体左上角对齐鼠标）；
+  // 2) data-tauri-drag-region 的注入脚本在 document 上也监听 mousedown，
+  //    点头部空白处会和这里的兜底各发一次 startDragging，两条 DragWindow
+  //    消息排队：第一条正常拖完，第二条在 mouseUp 后到达即触发上面的幻影
+  //    拖拽。drag_panel 命令自己合成 LeftMouseDown（窗口坐标），不依赖
+  //    currentEvent 时序；头部同时去掉 data-tauri-drag-region，保证一次
+  //    按下只发起一条拖拽。
   // 拖拽前后置 set_panel_dragging：performWindowDrag 阻塞主线程，拖拽
   // 期间排队的 set_panel_size 若在松手后重锚，会把刚拖走的面板拉回
   // 屏幕右上角（实测：点击落空 + 窗体跳位）；拖拽中只改尺寸不重锚。
@@ -267,8 +276,7 @@ export function PanelPage() {
     }
     event.preventDefault();
     void invoke("set_panel_dragging", { dragging: true }).catch(() => undefined);
-    void getCurrentWindow()
-      .startDragging()
+    void invoke("drag_panel")
       .catch(() => undefined)
       .finally(() => {
         void invoke("set_panel_dragging", { dragging: false }).catch(() => undefined);
@@ -845,12 +853,12 @@ export function PanelPage() {
         }}
       >
         {/* 顶部单行拖拽栏（v7 设计）：退出 + MIMI + 引擎 chip + 模型
-            chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
-            + JS startDragging 兜底移动）；行内按钮自身可点不受拖拽影响。 */}
+            chip + ⚙📌✕。整行是拖拽区（无装饰窗口走 drag_panel 命令原生
+            拖拽，见 handleHeaderMouseDown；不带 data-tauri-drag-region，
+            避免注入脚本重复发起第二条拖拽）；行内按钮自身可点不受拖拽影响。 */}
         <header className="flex shrink-0 flex-col gap-1.5">
           <div
             className="flex h-[34px] shrink-0 cursor-grab items-center gap-2 active:cursor-grabbing"
-            data-tauri-drag-region
             data-panel-hit
             onMouseDown={handleHeaderMouseDown}
           >

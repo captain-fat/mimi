@@ -594,10 +594,11 @@ pub fn is_panel_dragging() -> bool {
 }
 
 /// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步
-/// invoke 到达主线程时 mousedown 已派发完毕、currentEvent 为 nil，拖拽
-/// 空转（日志实证：拖动期间无 Moved 事件）。这里自己合成一个
-/// LeftMouseDown 事件直接喂 performWindowDragWithEvent，不依赖任何
-/// 事件时序；拖完强制 orderFrontRegardless 重新上屏。
+/// invoke 到达主线程时 mousedown 可能已派发完毕（currentEvent 为 nil → 拖拽
+/// 空转），或是 mouseUp（AppKit 照样开模态拖拽循环，窗口抓住点击点贴住
+/// 鼠标滑行直到下一次点击，实测：点标题栏后窗体左上角对齐鼠标）。这里
+/// 自己合成一个窗口坐标的 LeftMouseDown 直接喂 performWindowDragWithEvent，
+/// 不依赖任何事件时序；拖完强制 orderFrontRegardless 重新上屏。
 pub fn drag_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     #[cfg(target_os = "macos")]
     {
@@ -609,9 +610,15 @@ pub fn drag_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
             return;
         }
         let window = unsafe { &*(raw as *const NSWindow) };
-        // 当前鼠标位置（AppKit 屏幕坐标）作为合成事件的锚点。
-        let location: objc2_foundation::NSPoint =
+        let frame = window.frame();
+        // 当前鼠标位置（AppKit 屏幕坐标）换算成窗口坐标：
+        // performWindowDragWithEvent 把事件的 locationInWindow 当抓取点，
+        // 直接传屏幕坐标会让新原点 = 鼠标 − 鼠标 = (0, 0)，窗口瞬间跳到
+        // 屏幕左下角。
+        let cursor: objc2_foundation::NSPoint =
             unsafe { msg_send![NSEvent::class(), mouseLocation] };
+        let location =
+            objc2_foundation::NSPoint::new(cursor.x - frame.origin.x, cursor.y - frame.origin.y);
         let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             NSEventType::LeftMouseDown,
             location,
@@ -635,13 +642,13 @@ pub fn drag_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         // 拖拽循环结束后强制重新上屏：非激活 NSPanel 在拖拽会话里可能
         // 被拖出合成层（is_visible 仍为 true 但肉眼不可见）。
         window.orderFrontRegardless();
-        let frame = window.frame();
+        let after = window.frame();
         eprintln!(
             "[panel] drag_panel: after drag frame=({}, {}, {}x{}) alpha={:.2}",
-            frame.origin.x,
-            frame.origin.y,
-            frame.size.width,
-            frame.size.height,
+            after.origin.x,
+            after.origin.y,
+            after.size.width,
+            after.size.height,
             window.alphaValue(),
         );
         // 位置记忆：拖完把原点写回设置，下次显示回到这里。

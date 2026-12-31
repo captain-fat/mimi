@@ -379,9 +379,9 @@ pub fn run() {
                 }
                 if let tauri::WindowEvent::Moved(pos) = event {
                     eprintln!("[panel] window event: Moved({pos:?})");
-                    // 拖动中/拖完都记位置：前端走 JS startDragging 拖拽，
-                    // drag_panel 命令不会被调到，位置记忆只能靠这里。
-                    // 节流写回，拖动期间最多 300ms 落盘一次。
+                    // 前端头部按下走 drag_panel 命令原生拖拽（合成事件喂
+                    // performWindowDragWithEvent），拖拽期间每次移动都发
+                    // Moved；节流写回，最多 300ms 落盘一次。
                     if let Some(panel) = window.app_handle().get_webview_window("panel") {
                         tray::remember_panel_position_throttled(&panel);
                     }
