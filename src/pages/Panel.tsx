@@ -11,7 +11,6 @@ import { useTranslation } from "react-i18next";
 import {
   cx,
   easings,
-  GlowFrame,
   Icon,
   MarqueeText,
   Pill,
@@ -691,19 +690,33 @@ export function PanelPage() {
             transition={{ duration: 0.22, ease: easings.out }}
             className="flex flex-col"
           >
-    <GlowFrame
-      active={running}
-      radius={16}
-      className="flex flex-col"
-      // 卡片高度随内容走：头部 + 指标网格 + 活跃会话 + 退出行，底部
-      // 贴住内容；窗口高度由 contentRef 量出后同步（set_panel_height）。
-      // 筛选弹层打开时去掉 overflow-hidden：弹层 absolute 往下超出卡片
-      // 底部，overflow-hidden 会把它裁掉。
-      innerClassName={cx(
-        "flex flex-col gap-1 bg-surface p-2.5 shadow-[var(--shadow-card)]",
-        pickerOpen ? "overflow-visible" : "overflow-hidden",
-      )}
-    >
+    {/* 整圈描边：静态淡色底框始终包住四周；引擎运行时叠一圈主题色
+        （--accent-line），不依赖旋转流光——面板窗口隐藏期 WKWebView 会
+        冻结 CSS 动画，GlowFrame 的 conic 流光束会停在首帧变成“半圈有
+        色半圈无色”，改用整圈静态颜色环。 */}
+    <div className="relative flex flex-col rounded-[16px] p-[1.5px]">
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-[16px] bg-line-strong/75"
+      />
+      <span
+        aria-hidden="true"
+        className={cx(
+          "pointer-events-none absolute inset-0 rounded-[16px] bg-[var(--accent-line)] transition-opacity duration-300",
+          running ? "opacity-100" : "opacity-0",
+        )}
+      />
+      {/* 内层实体表面：内圆角 = 外圆角 16 - 描边宽 1.5。卡片高度随内容走：
+          头部 + 指标网格 + 活跃会话 + 退出行，底部贴住内容；窗口高度由
+          contentRef 量出后同步（set_panel_height）。筛选弹层打开时去掉
+          overflow-hidden：弹层 absolute 往下超出卡片底部，overflow-hidden
+          会把它裁掉。 */}
+      <div
+        className={cx(
+          "relative z-10 flex flex-col gap-1 bg-surface rounded-[14.5px] p-2.5 shadow-[var(--shadow-card)]",
+          pickerOpen ? "overflow-visible" : "overflow-hidden",
+        )}
+      >
         {/* 顶部单行拖拽栏（v7 设计）：品牌点 + MIMI + 引擎 chip + 模型
             chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
             + JS startDragging 兜底移动）；行内按钮自身可点不受拖拽影响。 */}
@@ -981,7 +994,8 @@ export function PanelPage() {
             <Icon name="power" size={11} />
           </button>
         </div>
-      </GlowFrame>
+      </div>
+    </div>
           </motion.div>
         )}
       </AnimatePresence>
