@@ -5,7 +5,7 @@
 //! title carries the active engine's speed when the content setting asks for
 //! it, and clicking it toggles the overview panel beneath the status item.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -348,10 +348,30 @@ pub fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
 /// has actually held focus at least once.
 static PANEL_HAS_BEEN_FOCUSED: AtomicBool = AtomicBool::new(false);
 
+/// Milliseconds to wait after a focus loss before hiding. Dragging the opacity
+/// slider or clicking a panel button can momentarily drop key-window status
+/// (WKWebView range inputs start a system drag session on macOS); if the panel
+/// regains focus within the grace period it was transient, not a click-away.
+const PANEL_FOCUS_LOSS_GRACE_MS: u64 = 350;
+
+/// Timestamp (ms since UNIX_EPOCH) of the panel's most recent focus loss; 0
+/// when it currently holds focus. `set_panel_focused(true)` clears it.
+static PANEL_FOCUS_LOST_AT_MS: AtomicU64 = AtomicU64::new(0);
+
+fn panel_now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Record the panel's focus transitions from the window event handler.
 pub fn set_panel_focused(focused: bool) {
     if focused {
         PANEL_HAS_BEEN_FOCUSED.store(true, Ordering::Relaxed);
+        PANEL_FOCUS_LOST_AT_MS.store(0, Ordering::Relaxed);
+    } else {
+        PANEL_FOCUS_LOST_AT_MS.store(panel_now_ms(), Ordering::Relaxed);
     }
 }
 
@@ -386,7 +406,15 @@ pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         eprintln!("[panel] focus-loss ignored: panel never became key");
         return;
     }
-    PANEL_HAS_BEEN_FOCUSED.store(false, Ordering::Relaxed);
+    // 失焦宽限期：拖透明度滑杆、点面板按钮都会瞬时丢焦点（WKWebView 的
+    // range input 在 macOS 上启动系统拖拽会话）。宽限期内重新拿回焦点
+    // 就是瞬时失焦，不收；只有真正点了别处（宽限期后仍无焦点）才收。
+    let lost_at = PANEL_FOCUS_LOST_AT_MS.load(Ordering::Relaxed);
+    if lost_at > 0 && panel_now_ms().saturating_sub(lost_at) < PANEL_FOCUS_LOSS_GRACE_MS {
+        eprintln!("[panel] focus-loss ignored: within grace period");
+        return;
+    }
+    PANEL_FOCUS_LOST_AT_MS.store(0, Ordering::Relaxed);
     let visible = panel.is_visible().unwrap_or(false);
     let focused = panel.is_focused().unwrap_or(false);
     eprintln!(
