@@ -330,6 +330,7 @@ pub fn run() {
             commands::show_main_window,
             commands::toggle_floating_panel,
             commands::set_panel_pinned,
+            commands::set_panel_dragging,
             commands::set_panel_opacity,
             commands::quit_app,
             commands::open_path,

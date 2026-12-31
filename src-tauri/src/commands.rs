@@ -2013,6 +2013,14 @@ pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// 面板拖拽中标志：前端在拖拽开始（头部按下 / 滑杆按下）时置 true，
+/// 松手时置 false。失焦收起看到标志就跳过——performWindowDrag 阻塞
+/// 主线程，失焦事件排在拖拽循环里，350ms 宽限期救不了。
+#[tauri::command]
+pub fn set_panel_dragging(dragging: bool) {
+    crate::tray::set_panel_dragging(dragging);
+}
+
 /// 悬浮窗透明度：Tauri 2.13 的 WebviewWindow 没有 set_opacity，macOS 侧
 /// 直接拿 NSWindow 指针设 alphaValue（与 tray.rs 的 ns_window 同口径）。
 #[tauri::command]

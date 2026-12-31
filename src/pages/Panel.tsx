@@ -176,6 +176,25 @@ export function PanelPage() {
     void getCurrentWindow().startDragging();
   }, []);
 
+  // 拖拽中标志：任何按下（头部拖窗、透明度滑杆）都置 true，松手置
+  // false。performWindowDrag / 滑杆拖拽会话会阻塞或打断主线程的焦点
+  // 事件，失焦收起看到标志就跳过，面板不会被拖没。
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const onDown = () => {
+      void invoke("set_panel_dragging", { dragging: true }).catch(() => undefined);
+    };
+    const onUp = () => {
+      void invoke("set_panel_dragging", { dragging: false }).catch(() => undefined);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+
   const handleMetricToggle = useCallback(
     (key: PanelMetricKey, on: boolean) => {
       if (!settings) return;

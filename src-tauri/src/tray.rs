@@ -358,6 +358,20 @@ const PANEL_FOCUS_LOSS_GRACE_MS: u64 = 350;
 /// when it currently holds focus. `set_panel_focused(true)` clears it.
 static PANEL_FOCUS_LOST_AT_MS: AtomicU64 = AtomicU64::new(0);
 
+/// Whether the panel is currently being dragged by the user (header drag or
+/// opacity slider). `performWindowDrag` blocks the main thread for the entire
+/// drag; focus-loss events queue behind it and fire the instant it returns,
+/// by which time the 350ms grace period has already elapsed. The frontend
+/// sets this flag on mousedown and clears it on mouseup so the focus-loss
+/// handler can skip hiding during a drag.
+static PANEL_DRAGGING: AtomicBool = AtomicBool::new(false);
+
+/// Set by the frontend when a drag begins (header mousedown or slider
+/// interaction). Cleared on mouseup / drag end.
+pub fn set_panel_dragging(dragging: bool) {
+    PANEL_DRAGGING.store(dragging, Ordering::Relaxed);
+}
+
 fn panel_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -404,6 +418,13 @@ pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     // tao 照样发 Focused(false)，这里不能把刚上屏的面板收回去。
     if !PANEL_HAS_BEEN_FOCUSED.load(Ordering::Relaxed) {
         eprintln!("[panel] focus-loss ignored: panel never became key");
+        return;
+    }
+    // 拖拽中：performWindowDrag 阻塞主线程，失焦事件排在它后面，
+    // 350ms 宽限期到时失焦事件才到达，来不及救。前端 mousedown 置
+    // PANEL_DRAGGING，这里直接跳过。
+    if PANEL_DRAGGING.load(Ordering::Relaxed) {
+        eprintln!("[panel] focus-loss ignored: dragging");
         return;
     }
     // 失焦宽限期：拖透明度滑杆、点面板按钮都会瞬时丢焦点（WKWebView 的
