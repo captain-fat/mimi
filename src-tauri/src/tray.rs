@@ -50,21 +50,19 @@ define_class!(
             // NSEventType 与 CGEventType 的 1–7 数值一致。
             if (1..=7).contains(&etype) {
                 let point = event.locationInWindow();
+                let frame = self.ns_window().frame();
                 let rects = PANEL_HIT_RECTS
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 // 空矩形（加载期回落）= 整窗可点，不穿透。
-                let transparent = !rects.is_empty()
-                    && !rects.iter().any(|&[x, y, w, h]| {
-                        point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h
-                    });
+                let transparent =
+                    !rects.is_empty() && !point_in_rects(point, &rects, frame.size.height);
                 if transparent {
                     let window = self.ns_window();
                     if !window.ignoresMouseEvents() {
                         window.setIgnoresMouseEvents(true);
                     }
                     // 窗口坐标 → 屏幕坐标（AppKit，左下原点）。
-                    let frame = window.frame();
                     post_mouse_cg_event(
                         etype as u32,
                         objc2_foundation::NSPoint::new(
@@ -93,16 +91,12 @@ define_class!(
         /// NSWindow 常规 hitTest 找最深视图。
         #[unsafe(method(hitTest:))]
         fn hit_test(&self, point: objc2_foundation::NSPoint) -> *mut NSObject {
+            let frame = self.ns_window().frame();
             let rects = PANEL_HIT_RECTS
                 .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !rects.is_empty() {
-                let inside = rects.iter().any(|&[x, y, w, h]| {
-                    point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h
-                });
-                if !inside {
-                    return std::ptr::null_mut();
-                }
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !rects.is_empty() && !point_in_rects(point, &rects, frame.size.height) {
+                return std::ptr::null_mut();
             }
             unsafe {
                 objc2::msg_send![
@@ -136,10 +130,11 @@ define_class!(
             }
             let cursor = objc2_app_kit::NSEvent::mouseLocation();
             let frame = window.frame();
+            // 光标是屏幕坐标 → 窗口左上原点 CSS 坐标（与 rects 同口径）。
+            let cx = cursor.x - frame.origin.x;
+            let cy = frame.origin.y + frame.size.height - cursor.y;
             let over_hit_rect = rects.iter().any(|&[x, y, w, h]| {
-                let sx = frame.origin.x + x;
-                let sy = frame.origin.y + y;
-                cursor.x >= sx && cursor.x <= sx + w && cursor.y >= sy && cursor.y <= sy + h
+                cx >= x && cx <= x + w && cy >= y && cy <= y + h
             });
             if over_hit_rect {
                 if window.ignoresMouseEvents() {
@@ -208,9 +203,21 @@ fn post_mouse_cg_event(
     CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&cg_event));
 }
 
-/// 点击穿透的可点矩形（CSS 像素，窗口左上角原点，[x, y, w, h]）。
-/// 前端布局变化后上报；hitTest 在主线程读，Mutex 即可。
+/// 点击穿透的可点矩形（CSS 像素，窗口左上角原点，[x, y_from_top, w, h]）。
+/// 前端布局变化后上报；顶边锚定：窗口高度随内容变化时头部等顶部元素
+/// 的位置不变，Rust 侧用实时 frame 高把左上原点 y 翻成 AppKit 左下原点
+/// 再比较，矩形不会因高度变化而失准。hitTest/哨兵在主线程读，Mutex 即可。
 pub static PANEL_HIT_RECTS: std::sync::Mutex<Vec<[f64; 4]>> = std::sync::Mutex::new(Vec::new());
+
+/// 命中判定：point 是 AppKit 窗口坐标（左下原点），rects 是左上原点
+/// CSS 像素。把 point 的 y 翻成左上原点（frame_height - y）后直接比较。
+#[cfg(target_os = "macos")]
+fn point_in_rects(point: objc2_foundation::NSPoint, rects: &[[f64; 4]], frame_height: f64) -> bool {
+    let ty = frame_height - point.y;
+    rects
+        .iter()
+        .any(|&[x, y, w, h]| point.x >= x && point.x <= x + w && ty >= y && ty <= y + h)
+}
 
 use crate::engine::runtime::EngineRuntimeView;
 use crate::metrics::MetricsSnapshot;
@@ -575,6 +582,15 @@ static PANEL_DRAGGING: AtomicBool = AtomicBool::new(false);
 /// interaction). Cleared on mouseup / drag end.
 pub fn set_panel_dragging(dragging: bool) {
     PANEL_DRAGGING.store(dragging, Ordering::Relaxed);
+}
+
+/// Whether a panel drag is in flight. `set_panel_size` reads it to skip
+/// re-anchoring while the user drags: `performWindowDrag` blocks the main
+/// thread, so size commands queued during the drag would otherwise re-anchor
+/// against a stale frame the instant the drag ends and yank the freshly
+/// dragged panel back to the screen's top-right corner.
+pub fn is_panel_dragging() -> bool {
+    PANEL_DRAGGING.load(Ordering::Relaxed)
 }
 
 /// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步

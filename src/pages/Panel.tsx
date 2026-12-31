@@ -251,6 +251,9 @@ export function PanelPage() {
   // 头部拖拽：data-tauri-drag-region 的原生拖拽区对子元素不生效，而头部
   // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。与主窗口顶栏同一
   // 套 JS 兜底：左键按下、目标不是按钮类控件时调 startDragging()。
+  // 拖拽前后置 set_panel_dragging：performWindowDrag 阻塞主线程，拖拽
+  // 期间排队的 set_panel_size 若在松手后重锚，会把刚拖走的面板拉回
+  // 屏幕右上角（实测：点击落空 + 窗体跳位）；拖拽中只改尺寸不重锚。
   const handleHeaderMouseDown = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -263,7 +266,13 @@ export function PanelPage() {
       return;
     }
     event.preventDefault();
-    void getCurrentWindow().startDragging();
+    void invoke("set_panel_dragging", { dragging: true }).catch(() => undefined);
+    void getCurrentWindow()
+      .startDragging()
+      .catch(() => undefined)
+      .finally(() => {
+        void invoke("set_panel_dragging", { dragging: false }).catch(() => undefined);
+      });
   }, []);
 
   const handleMetricToggle = useCallback(
@@ -497,25 +506,21 @@ export function PanelPage() {
   // 点击穿透区域上报：把带 data-panel-hit 的元素（头部行、会话停止
   // 按钮、两个弹层）的矩形发给 Rust，NSPanel 的 hitTest 只放行这些矩形，
   // 透明区点击落到下层窗口。口径：WKWebView 的 CSS 像素与 AppKit 点
-  // 1:1（无缩放，set_panel_size 用同一口径量高即证），不乘 dpr；Y 翻转
-  // 为底边距窗口底（AppKit 左下原点），与 hitTest 的 point 同坐标系直接
-  // 比较。空列表 = 整窗可点（加载期回落）。
+  // 1:1（无缩放，set_panel_size 用同一口径量高即证），不乘 dpr；矩形用
+  // 窗口左上角原点（getBoundingClientRect 原样），顶边锚定——窗口高度
+  // 随内容变化时头部等顶部元素位置不变，Rust 侧用实时 frame 高翻转
+  // Y 后比较，矩形不会因高度变化失准。空列表 = 整窗可点（加载期回落）。
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const report = () => {
       const root = contentRef.current;
       if (!root) return;
-      const winHeight = window.innerHeight;
       const rects = Array.from(
         root.querySelectorAll<HTMLElement>("[data-panel-hit]"),
       ).map((el) => {
         const r = el.getBoundingClientRect();
-        // AppKit 点、窗口左下原点：x 同向，y 翻转为底边距窗口底。
-        const x = r.x;
-        const w = r.width;
-        const h = r.height;
-        const y = winHeight - r.bottom;
-        return [x, y, w, h] as [number, number, number, number];
+        // 窗口左上原点 CSS 像素，Rust 侧按 frame 高翻成 AppKit 坐标。
+        return [r.x, r.y, r.width, r.height] as [number, number, number, number];
       });
       void invoke("set_panel_click_regions", { regions: rects }).catch(
         () => undefined,

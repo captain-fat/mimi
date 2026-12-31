@@ -2041,6 +2041,10 @@ pub fn set_panel_dragging(dragging: bool) {
 /// 宽 420–1600（全勾选 10 个指标的窄条自然宽可超 900）。高度下限 60：
 /// 无活跃会话时内容只有一两百像素，旧下限 240 会让窗口底部留一条透明
 /// 死区（卡片已结束、窗口还没结束），点在那里落在空气上。
+/// 位置锤定：内容高度随弹层/会话/状态灯脉动频繁变化，每次 set_size 后
+/// 都重算原点会把拖到屏幕中间/左侧的面板整块拉回屏幕右上角（实测：点
+/// 击落空 + 窗体跳位）。改成锤当前右上角：用户拖过之后右上角 = 当前位置，
+/// 等于原地不动；只有首次尺寸同步（面板还在默认右上角）才真正贴屏幕右上。
 #[tauri::command]
 pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
     let width = width.clamp(420.0, 1600.0);
@@ -2054,10 +2058,20 @@ pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
         // 尺寸变化时保持右上角固定：tao 的 set_size 保持左下原点，高度
         // 一变顶边就跳（面板视觉上靠顶边定位，内容高度又随弹层/会话
         // 增减变化），改成钉住右上角：新原点 = 旧右上角 - 新尺寸。
+        // 旧右上角在 set_size 前读，同闭包内无竞态。
+        // 拖拽中不重锚：startDragging 的 performWindowDrag 阻塞主线程，
+        // 拖拽期间排队的 set_panel_size 若在松手后按旧 frame 重锚，会把
+        // 刚拖走的面板拉回屏幕右上角（实测：点击落空 + 窗体跳位）。
         #[cfg(target_os = "macos")]
         {
             use objc2::msg_send;
             use objc2_app_kit::NSWindow;
+            if crate::tray::is_panel_dragging() {
+                let _ =
+                    panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
+                eprintln!("[panel] set_panel_size: ({width}, {height}) 拖拽中只改尺寸不重锚");
+                return;
+            }
             if let Ok(raw) = panel.ns_window() {
                 if !raw.is_null() {
                     let window = unsafe { &*(raw as *const NSWindow) };
@@ -2067,8 +2081,38 @@ pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
                     let _ = panel
                         .set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
                     let frame = window.frame();
-                    let new_x = right - frame.size.width;
-                    let new_y = top - frame.size.height;
+                    let mut new_x = right - frame.size.width;
+                    let mut new_y = top - frame.size.height;
+                    // 重锚结果夹进面板所在显示器：宽度/高度变化重锚时窗口
+                    // 可能被推出屏幕（实测：面板拖到左侧后极简模式加宽，
+                    // 右上角固定、左缘飞出屏幕外）。
+                    if let Some(mtm) = objc2::MainThreadMarker::new() {
+                        let anchor = objc2_foundation::NSPoint::new(
+                            new_x + frame.size.width,
+                            new_y + frame.size.height,
+                        );
+                        // 取包含面板右上角（锚点）的显示器，取不到回落主屏。
+                        let screens = objc2_app_kit::NSScreen::screens(mtm);
+                        let screen_frame = screens
+                            .iter()
+                            .find(|s| {
+                                let f = s.frame();
+                                anchor.x >= f.origin.x
+                                    && anchor.x <= f.origin.x + f.size.width
+                                    && anchor.y >= f.origin.y
+                                    && anchor.y <= f.origin.y + f.size.height
+                            })
+                            .map(|s| s.frame())
+                            .or_else(|| {
+                                objc2_app_kit::NSScreen::mainScreen(mtm).map(|s| s.frame())
+                            });
+                        if let Some(f) = screen_frame {
+                            let max_x = f.origin.x + f.size.width - frame.size.width;
+                            let max_y = f.origin.y + f.size.height - frame.size.height;
+                            new_x = new_x.clamp(f.origin.x, max_x.max(f.origin.x));
+                            new_y = new_y.clamp(f.origin.y, max_y.max(f.origin.y));
+                        }
+                    }
                     if (new_x - frame.origin.x).abs() > 0.5 || (new_y - frame.origin.y).abs() > 0.5
                     {
                         unsafe {
