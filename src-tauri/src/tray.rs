@@ -77,12 +77,13 @@ define_class!(
                     return;
                 }
             }
-            // super 查找从 MimiTrayPanel 的超类（NSPanel → NSWindow）起：
-            // 必须传自己的类，传 NSWindow 会跳过 NSWindow 自己的 sendEvent:
-            // （hitTest + 视图链派发的那一个）。
+            // super 查找从传入的类自身起（objc_msgSendSuper 含 super_class
+            // 本身）：传 Self 会命中 MimiTrayPanel 自己的 sendEvent: 无限递归
+            // 爆栈（实测崩溃报告）。传 NSWindow：NSPanel 不重写这两个方法，
+            // 拿到的就是 NSWindow 的实现。
             unsafe {
                 objc2::msg_send![
-                    super(self, <Self as objc2::ClassType>::class()),
+                    super(self, <NSWindow as objc2::ClassType>::class()),
                     sendEvent: event
                 ]
             }
@@ -105,7 +106,7 @@ define_class!(
             }
             unsafe {
                 objc2::msg_send![
-                    super(self, <Self as objc2::ClassType>::class()),
+                    super(self, <NSWindow as objc2::ClassType>::class()),
                     hitTest: point
                 ]
             }
