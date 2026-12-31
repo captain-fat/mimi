@@ -68,6 +68,8 @@ export interface Settings {
   panelMetrics: string[];
   /// 悬浮窗透明度（0.3–1.0）。
   panelOpacity: number;
+  /** 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。 */
+  panelMinimal: boolean;
   activeVoiceId: string | null;
   speechStyle: string;
 }

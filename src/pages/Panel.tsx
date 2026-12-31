@@ -128,6 +128,8 @@ export function PanelPage() {
   const [pinned, setPinned] = useState(true);
   const [opacity, setOpacity] = useState(1);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。
+  const [minimal, setMinimal] = useState(false);
   const [systemReadings, setSystemReadings] = useState<{
     cpuUsage: number | null;
     gpuUsage: number | null;
@@ -140,28 +142,42 @@ export function PanelPage() {
   // 自身会捕获内容变化。
   const contentRef = useRef<HTMLDivElement | null>(null);
   const lastHeightRef = useRef(0);
+  // 极简模式单行窄条：量内容宽度后同步 set_panel_width，指标多时窗口
+  // 加宽适配；普通模式回落 420。
+  const minimalRef = useRef<HTMLDivElement | null>(null);
+  const lastWidthRef = useRef(0);
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     const el = contentRef.current;
     if (!el) return;
     const sync = () => {
       const height = Math.ceil(el.getBoundingClientRect().height);
-      if (height <= 0 || Math.abs(height - lastHeightRef.current) < 2) return;
-      lastHeightRef.current = height;
-      void invoke("set_panel_height", { height }).catch(() => undefined);
+      if (height > 0 && Math.abs(height - lastHeightRef.current) >= 2) {
+        lastHeightRef.current = height;
+        void invoke("set_panel_height", { height }).catch(() => undefined);
+      }
+      // 宽度：极简模式量窄条内容宽（+窗口内边距与卡片边距），普通模式
+      // 回落 420。
+      const bar = minimalRef.current;
+      const width = minimal && bar ? Math.ceil(bar.scrollWidth) + 24 : 420;
+      if (Math.abs(width - lastWidthRef.current) >= 2) {
+        lastWidthRef.current = width;
+        void invoke("set_panel_width", { width }).catch(() => undefined);
+      }
     };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [snapshot]);
+  }, [snapshot, minimal]);
 
-  // 设置到达后同步钉住与透明度到窗口；用户改动时写回设置。
+  // 设置到达后同步钉住、透明度与极简模式到窗口；用户改动时写回设置。
   const settings = snapshot?.settings;
   useEffect(() => {
     if (!settings) return;
     setPinned(settings.panelPinned);
     setOpacity(settings.panelOpacity);
+    setMinimal(settings.panelMinimal);
   }, [settings]);
 
   useEffect(() => {
@@ -176,6 +192,19 @@ export function PanelPage() {
       return next;
     });
   }, []);
+
+  // 极简模式开关：写回设置持久化；窗口宽度由内容量出后同步。
+  const handleToggleMinimal = useCallback(() => {
+    setMinimal((prev) => {
+      const next = !prev;
+      if (settings) {
+        void api
+          .updateSettings({ ...settings, panelMinimal: next })
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }, [settings]);
 
   // 头部拖拽：data-tauri-drag-region 的原生拖拽区对子元素不生效，而头部
   // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。与主窗口顶栏同一
@@ -641,14 +670,28 @@ export function PanelPage() {
               </span>
             </span>
             {/* 模型 chip：限宽省略 */}
-            <span className="flex min-w-0 max-w-[150px] items-center rounded-full bg-white/7 px-2 py-[3px]">
+            <span className="flex min-w-0 max-w-[280px] items-center rounded-full bg-white/7 px-2 py-[3px]">
               <span className="truncate text-[10.5px] text-ink2">
                 {model ? displayModel(model) : "—"}
               </span>
             </span>
             <span className="flex-1" />
-            {/* 控制簇：指标选择 / 钉住 / 收起 */}
+            {/* 控制簇：极简 / 指标选择 / 钉住 / 收起 */}
             <div className="relative flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                title={t("panel.minimalMode")}
+                aria-label={t("panel.minimalMode")}
+                aria-pressed={minimal}
+                onClick={handleToggleMinimal}
+                className={cx(
+                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
+                  minimal && "bg-accent/15 text-accent",
+                )}
+              >
+                {/* 极简图标：居中一条横线 */}
+                <span className="block h-[2px] w-3 rounded-full bg-current" />
+              </button>
               <button
                 type="button"
                 title={t("panel.pickMetrics")}
@@ -733,36 +776,65 @@ export function PanelPage() {
           </AnimatePresence>
         </header>
 
-        {/* 指标网格：3 列自动换行，选中指标一屏全显，不横向滚动 */}
-        <div className="grid shrink-0 grid-cols-3 gap-1.5">
-          {selectedMetrics.map((key) => (
-            <PanelMetricTile
-              key={key}
-              metricKey={key}
-              label={t(`panel.metricNames.${key}`)}
-              prefill={prefill}
-              decode={decode}
-              animatedPrefill={animatedPrefill}
-              animatedDecode={animatedDecode}
-              prefillSeries={contiguousRateSeries(prefillSeries)}
-              decodeSeries={contiguousRateSeries(live.samples)}
-              contextUsed={contextUsed}
-              ceiling={ceiling}
-              ctxShare={ctxShare}
-              ctxPercent={ctxPercent}
-              systemMemory={systemMemory}
-              engineMemoryBytes={engineMemoryBytes}
-              totalMem={totalMem}
-              memoryFraction={memoryFraction}
-              memoryPercent={memoryPercent}
-              kvRate={kvRate}
-              kvPercent={kvPercent}
-              kvSource={cacheHitInfo.source}
-              savings={savingsInfo}
-              systemReadings={systemReadings}
-            />
-          ))}
-        </div>
+        {/* 指标区：普通模式 3 列网格；极简模式合并成单行窄条，
+            窗口宽度随指标数加宽（内容量出后同步 set_panel_width）。 */}
+        {minimal ? (
+          <div
+            ref={minimalRef}
+            className="flex shrink-0 items-stretch overflow-hidden rounded-[10px] border border-line bg-well/50 px-0.5 py-1.5 dark:bg-white/[0.03]"
+          >
+            {selectedMetrics.map((key, index) => (
+              <PanelMinimalCell
+                key={key}
+                metricKey={key}
+                label={t(`panel.metricNames.${key}`)}
+                divider={index > 0}
+                animatedPrefill={animatedPrefill}
+                animatedDecode={animatedDecode}
+                contextUsed={contextUsed}
+                ceiling={ceiling}
+                ctxShare={ctxShare}
+                systemMemory={systemMemory}
+                totalMem={totalMem}
+                memoryFraction={memoryFraction}
+                kvRate={kvRate}
+                kvPercent={kvPercent}
+                savings={savingsInfo}
+                systemReadings={systemReadings}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="grid shrink-0 grid-cols-3 gap-1.5">
+            {selectedMetrics.map((key) => (
+              <PanelMetricTile
+                key={key}
+                metricKey={key}
+                label={t(`panel.metricNames.${key}`)}
+                prefill={prefill}
+                decode={decode}
+                animatedPrefill={animatedPrefill}
+                animatedDecode={animatedDecode}
+                prefillSeries={contiguousRateSeries(prefillSeries)}
+                decodeSeries={contiguousRateSeries(live.samples)}
+                contextUsed={contextUsed}
+                ceiling={ceiling}
+                ctxShare={ctxShare}
+                ctxPercent={ctxPercent}
+                systemMemory={systemMemory}
+                engineMemoryBytes={engineMemoryBytes}
+                totalMem={totalMem}
+                memoryFraction={memoryFraction}
+                memoryPercent={memoryPercent}
+                kvRate={kvRate}
+                kvPercent={kvPercent}
+                kvSource={cacheHitInfo.source}
+                savings={savingsInfo}
+                systemReadings={systemReadings}
+              />
+            ))}
+          </div>
+        )}
 
         {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）
             + 退出小按钮。透明度滑杆已移除（alpha 仍由设置同步）。 */}
@@ -1216,5 +1288,154 @@ function Sparkline({
         opacity={live ? 0.9 : 0.5}
       />
     </svg>
+  );
+}
+
+/// 极简模式单行窄条里的一格：左侧标签垂直居中，右侧两行（上行数值+单位、
+/// 下行进度条——只有上下文/内存/CPU/GPU 有，条宽贴合数值不铺满）。格子
+/// 内容自适应宽，格间细竖线分隔。
+function PanelMinimalCell({
+  metricKey,
+  label,
+  divider,
+  animatedPrefill,
+  animatedDecode,
+  contextUsed,
+  ceiling,
+  ctxShare,
+  systemMemory,
+  totalMem,
+  memoryFraction,
+  kvRate,
+  kvPercent,
+  savings,
+  systemReadings,
+}: {
+  metricKey: PanelMetricKey;
+  label: string;
+  divider: boolean;
+  animatedPrefill: number | null;
+  animatedDecode: number | null;
+  contextUsed: number;
+  ceiling: number | null;
+  ctxShare: number;
+  systemMemory: { usedBytes: number; totalBytes: number } | null;
+  totalMem: number;
+  memoryFraction: number;
+  kvRate: number | null;
+  kvPercent: string;
+  savings: { pricesSet: boolean; yuan: number; totalTokens: number };
+  systemReadings: {
+    cpuUsage: number | null;
+    gpuUsage: number | null;
+    cpuTempC: number | null;
+    gpuTempC: number | null;
+  } | null;
+}) {
+  const cellClass = cx(
+    "flex min-w-0 items-center gap-[5px] px-2 whitespace-nowrap",
+    divider && "border-l border-line/70",
+  );
+  const labelClass = "flex-none text-[9.5px] text-ink3";
+  const stackClass = "flex flex-col justify-center gap-[2px]";
+  const topClass = "flex items-baseline gap-[3px]";
+  const valueClass = "text-[12.5px] font-bold";
+  const unitClass = "text-[9px] font-normal text-ink3";
+  const barClass = "h-[3px] overflow-hidden rounded-full bg-white/10";
+
+  let value: React.ReactNode;
+  let unit: React.ReactNode = null;
+  let valueClass2 = valueClass;
+  let bar: React.ReactNode = null;
+  switch (metricKey) {
+    case "prefill":
+      value = animatedPrefill ? rate(animatedPrefill) : "—";
+      unit = animatedPrefill ? <span className={unitClass}>t/s</span> : null;
+      valueClass2 = cx(valueClass, animatedPrefill ? "text-accent" : "text-ink3");
+      break;
+    case "decode":
+      value = animatedDecode ? rate(animatedDecode) : "—";
+      unit = animatedDecode ? <span className={unitClass}>t/s</span> : null;
+      break;
+    case "context":
+      value = contextUsed > 0 ? tokens(contextUsed) : ceiling ? "0" : "—";
+      unit = ceiling ? <span className={unitClass}>/{tokensShort(ceiling)}</span> : null;
+      bar = (
+        <span className={barClass} style={{ width: 52 }}>
+          <span
+            className="block h-full rounded-full bg-[var(--info)] transition-[width] duration-300"
+            style={{ width: `${Math.max(2, ctxShare * 100)}%` }}
+          />
+        </span>
+      );
+      break;
+    case "memory":
+      value = systemMemory ? memory(systemMemory.usedBytes) : "—";
+      unit = totalMem > 0 ? <span className={unitClass}>/{gb(totalMem)}</span> : null;
+      bar = (
+        <span className={barClass} style={{ width: 52 }}>
+          <span
+            className="block h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
+            style={{ width: `${Math.max(2, memoryFraction * 100)}%` }}
+          />
+        </span>
+      );
+      break;
+    case "kv":
+      value = kvPercent;
+      valueClass2 = cx(valueClass, kvRate !== null ? "text-good" : "text-ink3");
+      break;
+    case "savings":
+      value = savings.pricesSet ? `¥${savings.yuan.toFixed(2)}` : "—";
+      valueClass2 = cx(valueClass, savings.pricesSet ? "text-good" : "text-ink3");
+      break;
+    case "cpu":
+    case "gpu": {
+      const usage = metricKey === "cpu" ? systemReadings?.cpuUsage : systemReadings?.gpuUsage;
+      const hot = usage !== null && usage !== undefined && usage > 80;
+      value = usage !== null && usage !== undefined ? Math.round(usage) : "—";
+      unit = usage !== null && usage !== undefined ? <span className={unitClass}>%</span> : null;
+      valueClass2 = cx(
+        valueClass,
+        usage === null || usage === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink",
+      );
+      bar = (
+        <span className={barClass} style={{ width: 44 }}>
+          <span
+            className="block h-full rounded-full transition-[width] duration-300"
+            style={{
+              width: `${Math.max(2, usage ?? 0)}%`,
+              background: hot ? "var(--warn)" : "var(--accent)",
+            }}
+          />
+        </span>
+      );
+      break;
+    }
+    case "cpuTemp":
+    case "gpuTemp": {
+      const temp = metricKey === "cpuTemp" ? systemReadings?.cpuTempC : systemReadings?.gpuTempC;
+      const hot = temp !== null && temp !== undefined && temp > 85;
+      value = temp !== null && temp !== undefined ? Math.round(temp) : "—";
+      unit = temp !== null && temp !== undefined ? <span className={unitClass}>°C</span> : null;
+      valueClass2 = cx(
+        valueClass,
+        temp === null || temp === undefined ? "text-ink3" : hot ? "text-warn" : "text-ink",
+      );
+      break;
+    }
+  }
+
+  return (
+    <span className={cellClass}>
+      <span className={labelClass}>{label}</span>
+      <span className={stackClass}>
+        <span className={topClass}>
+          <span className={valueClass2}>{value}</span>
+          {unit}
+        </span>
+        {bar}
+      </span>
+    </span>
   );
 }

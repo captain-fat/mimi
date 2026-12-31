@@ -2051,6 +2051,21 @@ pub fn set_panel_height(app: tauri::AppHandle, height: f64) {
     });
 }
 
+/// 悬浮窗动态宽度：极简模式指标多时单行变宽，前端量出内容宽度后调这个
+/// 命令加宽窗口适配；普通模式回落到 420。clamp 在 420–900 之间。
+#[tauri::command]
+pub fn set_panel_width(app: tauri::AppHandle, width: f64) {
+    let width = width.clamp(420.0, 900.0);
+    let handle = app.clone();
+    let app_for_task = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let Some(panel) = app_for_task.get_webview_window("panel") else {
+            return;
+        };
+        let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, 560.0)));
+    });
+}
+
 /// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步
 /// invoke 到达主线程时 mousedown 已派发完毕、currentEvent 为 nil，拖拽
 /// 空转（日志实证：拖动期间无 Moved 事件）。这里自己合成一个

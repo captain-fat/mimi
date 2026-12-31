@@ -8,6 +8,7 @@ export default {
   unpin: "取消钉住",
   hidePanel: "收起悬浮窗",
   pickMetrics: "选择指标",
+  minimalMode: "极简模式",
   opacity: "透明度",
   metricNames: {
     prefill: "预填充速率",

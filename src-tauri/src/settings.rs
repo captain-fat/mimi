@@ -93,6 +93,9 @@ pub struct Settings {
     /// 悬浮窗透明度（0.3–1.0）。越界值在 clamp 里收拢。
     #[serde(default = "default_panel_opacity")]
     pub panel_opacity: f64,
+    /// 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。
+    #[serde(default)]
+    pub panel_minimal: bool,
 }
 
 fn default_panel_opacity() -> f64 {
@@ -145,6 +148,7 @@ impl Default for Settings {
             panel_pinned: true,
             panel_metrics: Vec::new(),
             panel_opacity: 1.0,
+            panel_minimal: false,
         }
     }
 }

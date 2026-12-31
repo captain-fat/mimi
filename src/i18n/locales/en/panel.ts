@@ -8,6 +8,7 @@ export default {
   unpin: "Unpin floating panel",
   hidePanel: "Hide floating panel",
   pickMetrics: "Choose metrics",
+  minimalMode: "Minimal mode",
   opacity: "Opacity",
   metricNames: {
     prefill: "Prefill rate",
