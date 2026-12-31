@@ -191,27 +191,19 @@ body {
    （text-ink3）在亮底上对比度不足。颜色动态加深：--panel-surface-alpha
    （背景实际不透明度，见 Panel.tsx surfaceAlpha）越低 = 背景越透，
    把 text-ink3/text-ink2 向 text-ink 方向混合，直接拉高文字与亮背景
-   的对比度；背景实（100%）时混合量为 0，观感不变。 */
+   的对比度；背景实（100%）时混合量为 0，观感不变。预填速率、解码
+   速率这类淡色标签（text-ink3）在 20% 挡时接近全 ink、随挡位递减。 */
 .panel-surface-text .text-ink3 {
   color: color-mix(
     in oklab,
     var(--ink3),
-    var(--ink) calc((100 - var(--panel-surface-alpha, 100)) * 0.9%)
+    var(--ink) calc((100 - var(--panel-surface-alpha, 100)) * 1.4%)
   );
 }
 .panel-surface-text .text-ink2 {
   color: color-mix(
     in oklab,
     var(--ink2),
-    var(--ink) calc((100 - var(--panel-surface-alpha, 100)) * 0.5%)
-  );
-}
-/* 预填速率数字：背景越透越向 ink 混合（亮色主题下即逐渐加深），
-   盖过 text-accent/text-ink3 的类色；100% 不透明时混合量为 0。 */
-.panel-surface-text .panel-prefill-value {
-  color: color-mix(
-    in oklab,
-    var(--accent),
-    var(--ink) calc((100 - var(--panel-surface-alpha, 100)) * 0.9%)
+    var(--ink) calc((100 - var(--panel-surface-alpha, 100)) * 0.8%)
   );
 }
