@@ -372,6 +372,64 @@ pub fn set_panel_dragging(dragging: bool) {
     PANEL_DRAGGING.store(dragging, Ordering::Relaxed);
 }
 
+/// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步
+/// invoke 到达主线程时 mousedown 已派发完毕、currentEvent 为 nil，拖拽
+/// 空转（日志实证：拖动期间无 Moved 事件）。这里自己合成一个
+/// LeftMouseDown 事件直接喂 performWindowDragWithEvent，不依赖任何
+/// 事件时序；拖完强制 orderFrontRegardless 重新上屏。
+pub fn drag_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2::ClassType;
+        use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+        let Ok(raw) = panel.ns_window() else { return };
+        if raw.is_null() {
+            return;
+        }
+        let window = unsafe { &*(raw as *const NSWindow) };
+        // 当前鼠标位置（AppKit 屏幕坐标）作为合成事件的锚点。
+        let location: objc2_foundation::NSPoint =
+            unsafe { msg_send![NSEvent::class(), mouseLocation] };
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType::LeftMouseDown,
+            location,
+            NSEventModifierFlags::empty(),
+            0.0,
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        );
+        let Some(event) = event else {
+            eprintln!("[panel] drag_panel: failed to synthesize mouse event");
+            return;
+        };
+        eprintln!(
+            "[panel] drag_panel: performWindowDragWithEvent at ({}, {})",
+            location.x, location.y
+        );
+        window.performWindowDragWithEvent(&event);
+        // 拖拽循环结束后强制重新上屏：非激活 NSPanel 在拖拽会话里可能
+        // 被拖出合成层（is_visible 仍为 true 但肉眼不可见）。
+        window.orderFrontRegardless();
+        let frame = window.frame();
+        eprintln!(
+            "[panel] drag_panel: after drag frame=({}, {}, {}x{}) alpha={:.2}",
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height,
+            window.alphaValue(),
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = panel;
+    }
+}
+
 fn panel_now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

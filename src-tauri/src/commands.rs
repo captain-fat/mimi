@@ -2022,6 +2022,23 @@ pub fn set_panel_dragging(dragging: bool) {
     crate::tray::set_panel_dragging(dragging);
 }
 
+/// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步
+/// invoke 到达主线程时 mousedown 已派发完毕、currentEvent 为 nil，拖拽
+/// 空转（日志实证：拖动期间无 Moved 事件）。这里自己合成一个
+/// LeftMouseDown 事件直接喂 performWindowDragWithEvent，不依赖任何
+/// 事件时序；拖完强制 orderFrontRegardless 重新上屏。
+#[tauri::command]
+pub fn drag_panel(app: tauri::AppHandle) {
+    let handle = app.clone();
+    let app_for_task = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let Some(panel) = app_for_task.get_webview_window("panel") else {
+            return;
+        };
+        crate::tray::drag_panel(&panel);
+    });
+}
+
 /// 悬浮窗透明度：Tauri 2.13 的 WebviewWindow 没有 set_opacity，macOS 侧
 /// 直接拿 NSWindow 指针设 alphaValue（与 tray.rs 的 ns_window 同口径）。
 #[tauri::command]
