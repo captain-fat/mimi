@@ -608,7 +608,10 @@ export function PanelPage() {
   return (
     <div
       ref={contentRef}
-      className="flex flex-col overflow-hidden p-2 text-ink select-none antialiased"
+      className={cx(
+        "flex flex-col p-2 text-ink select-none antialiased",
+        pickerOpen ? "overflow-visible" : "overflow-hidden",
+      )}
     >
       <AnimatePresence mode="wait" initial={false}>
         {!snapshot ? (
@@ -645,7 +648,12 @@ export function PanelPage() {
       className="flex flex-col"
       // 卡片高度随内容走：头部 + 指标网格 + 活跃会话 + 退出行，底部
       // 贴住内容；窗口高度由 contentRef 量出后同步（set_panel_height）。
-      innerClassName="flex flex-col gap-1 overflow-hidden bg-surface p-2.5 shadow-[var(--shadow-card)]"
+      // 筛选弹层打开时去掉 overflow-hidden：弹层 absolute 往下超出卡片
+      // 底部，overflow-hidden 会把它裁掉。
+      innerClassName={cx(
+        "flex flex-col gap-1 bg-surface p-2.5 shadow-[var(--shadow-card)]",
+        pickerOpen ? "overflow-visible" : "overflow-hidden",
+      )}
     >
         {/* 顶部单行拖拽栏（v7 设计）：品牌点 + MIMI + 引擎 chip + 模型
             chip + ⚙📌✕。整行是拖拽区（无装饰窗口靠 data-tauri-drag-region
