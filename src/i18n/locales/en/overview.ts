@@ -26,7 +26,9 @@ export default {
   kvRecentAvg: "Last 20 requests avg",
   kvNoData: "No hit data yet",
   savingsTitle: "Money saved",
-  savingsTokens: "{{count}} tokens total",
+  savingsViewTotal: "Total",
+  savingsViewToday: "Today",
+  savingsTokens: "{{count}} tokens",
   savingsNeedPrice: "Set a reference price in Settings → General",
   live: "Live",
   // System status
