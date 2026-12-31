@@ -869,8 +869,8 @@ export function PanelPage() {
                   aria-hidden="true"
                 >
                   {powerOn ? (
-                    // 停止：方框
-                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                    // 停止：红色实心圆角方块（fill 随 text-bad 着色）
+                    <rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" />
                   ) : (
                     // 启动：三角形
                     <polygon points="7 4 19 12 7 20 7 4" />
@@ -1299,12 +1299,9 @@ function PanelSessionItem({
           aria-label={t("overview.stopRequest")}
           title={t("overview.stopRequest")}
           onClick={() => onStop(row.id)}
-          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)]"
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[7px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
         >
-          {/* 停止：红色实心圆角方块，比描边图标更醒目 */}
-          <svg viewBox="0 0 12 12" className="h-2.5 w-2.5" aria-hidden="true">
-            <rect width="12" height="12" rx="2.5" fill="var(--bad)" />
-          </svg>
+          <Icon name="stop" size={11} weight="fill" />
         </button>
       ) : null}
     </motion.div>
