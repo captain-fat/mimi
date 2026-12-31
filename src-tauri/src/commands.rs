@@ -2018,6 +2018,7 @@ pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
 /// 主线程，失焦事件排在拖拽循环里，350ms 宽限期救不了。
 #[tauri::command]
 pub fn set_panel_dragging(dragging: bool) {
+    eprintln!("[panel] set_panel_dragging({dragging})");
     crate::tray::set_panel_dragging(dragging);
 }
 

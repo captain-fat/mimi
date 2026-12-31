@@ -351,6 +351,7 @@ pub fn run() {
                 // 图标本身：托盘按下事件先于失焦事件到达，由托盘松手时的
                 // toggle 收起面板，避免先隐藏再被当成“未显示”而重新打开。
                 if let tauri::WindowEvent::Focused(focused) = event {
+                    eprintln!("[panel] window event: Focused({focused})");
                     tray::set_panel_focused(*focused);
                     if !focused {
                         tray::hide_panel_on_focus_loss(window.app_handle());
