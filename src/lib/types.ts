@@ -70,6 +70,8 @@ export interface Settings {
   panelOpacity: number;
   /** 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。 */
   panelMinimal: boolean;
+  /// 悬浮窗位置记忆（AppKit 坐标，左下原点）；null = 默认定位。
+  panelPosition: [number, number] | null;
   activeVoiceId: string | null;
   speechStyle: string;
 }

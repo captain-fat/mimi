@@ -96,6 +96,11 @@ pub struct Settings {
     /// 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。
     #[serde(default)]
     pub panel_minimal: bool,
+    /// 悬浮窗位置记忆（AppKit 屏幕坐标，左下原点，点）。None = 按默认
+    /// 定位（托盘路径：菜单栏图标下方；顶栏路径：显示器右上角）。
+    /// 拖拽结束后写回，显示时夹在当前屏幕工作区内。
+    #[serde(default)]
+    pub panel_position: Option<[f64; 2]>,
 }
 
 fn default_panel_opacity() -> f64 {
@@ -149,6 +154,7 @@ impl Default for Settings {
             panel_metrics: Vec::new(),
             panel_opacity: 1.0,
             panel_minimal: false,
+            panel_position: None,
         }
     }
 }

@@ -435,11 +435,60 @@ pub fn drag_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
             frame.size.height,
             window.alphaValue(),
         );
+        // 位置记忆：拖完把原点写回设置，下次显示回到这里。
+        remember_panel_position(panel);
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = panel;
     }
+}
+
+/// 位置记忆：把保存的原点（AppKit 点，左下原点）夹进给定工作区。尺寸用
+/// 窗口当前 frame（面板宽高随内容/极简模式动态变，常量 420×560 不可靠）。
+#[cfg(target_os = "macos")]
+fn remembered_origin<R: tauri::Runtime>(
+    panel: &tauri::WebviewWindow<R>,
+    work: (f64, f64, f64, f64),
+) -> Option<(f64, f64)> {
+    let [sx, sy] = panel
+        .app_handle()
+        .try_state::<Arc<AppState>>()
+        .map(|state| state.settings.read().value.panel_position)?
+        .filter(|[x, y]| x.is_finite() && y.is_finite())?;
+    let (work_x, work_y, work_w, work_h) = work;
+    let Ok(raw) = panel.ns_window() else {
+        return None;
+    };
+    if raw.is_null() {
+        return None;
+    }
+    let window = unsafe { &*(raw as *const NSWindow) };
+    let size = window.frame().size;
+    let max_x = (work_x + work_w - size.width).max(work_x);
+    let max_y = (work_y + work_h - size.height).max(work_y);
+    Some((sx.clamp(work_x, max_x), sy.clamp(work_y, max_y)))
+}
+
+/// 拖拽结束后的位置写回：下一次显示面板优先回到这里（夹在当前屏幕
+/// 工作区内）。persist 是小 JSON 文件，主线程同步写可接受。
+#[cfg(target_os = "macos")]
+fn remember_panel_position<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
+    let Some(state) = panel.app_handle().try_state::<Arc<AppState>>() else {
+        return;
+    };
+    let Ok(raw) = panel.ns_window() else {
+        return;
+    };
+    if raw.is_null() {
+        return;
+    }
+    let window = unsafe { &*(raw as *const NSWindow) };
+    let frame = window.frame();
+    let mut settings = state.settings.read().value.clone();
+    settings.panel_position = Some([frame.origin.x, frame.origin.y]);
+    let mut store = state.settings.write();
+    let _ = store.update(settings);
 }
 
 fn panel_now_ms() -> u64 {
@@ -588,19 +637,39 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             let size = m.size();
             (pos.x, pos.y, size.width, size.height, m.scale_factor())
         });
-        let (x, y) = match monitor {
-            Some(monitor) => {
+        let (x, y) = match (
+            app.try_state::<Arc<AppState>>()
+                .and_then(|state| state.settings.read().value.panel_position),
+            monitor,
+        ) {
+            // 位置记忆优先：夹进主窗口所在显示器（或主显示器）的范围。
+            (Some([sx, sy]), Some(monitor)) => {
                 let scale = monitor.scale_factor();
                 let pos = monitor.position();
                 let size = monitor.size();
-                // 显示器右上角（AppKit 左下原点）：x = 右缘 - 面板宽 - 边距，
-                // y = 顶缘 - 面板高 - 边距。monitor.position/size 是物理像素，
-                // 除以 scale 换 AppKit 点。
-                let right = (pos.x as f64 + size.width as f64) / scale;
-                let top = (pos.y as f64 + size.height as f64) / scale;
-                (right - PANEL_W - MARGIN, top - PANEL_H - MARGIN)
+                let work = (
+                    pos.x as f64 / scale,
+                    pos.y as f64 / scale,
+                    size.width as f64 / scale,
+                    size.height as f64 / scale,
+                );
+                remembered_origin(&panel, work).unwrap_or((sx, sy))
             }
-            None => (80.0, 80.0),
+            (Some([sx, sy]), None) => (sx, sy),
+            (_, monitor) => match monitor {
+                Some(monitor) => {
+                    let scale = monitor.scale_factor();
+                    let pos = monitor.position();
+                    let size = monitor.size();
+                    // 显示器右上角（AppKit 左下原点）：x = 右缘 - 面板宽 - 边距，
+                    // y = 顶缘 - 面板高 - 边距。monitor.position/size 是物理像素，
+                    // 除以 scale 换 AppKit 点。
+                    let right = (pos.x as f64 + size.width as f64) / scale;
+                    let top = (pos.y as f64 + size.height as f64) / scale;
+                    (right - PANEL_W - MARGIN, top - PANEL_H - MARGIN)
+                }
+                None => (80.0, 80.0),
+            },
         };
         eprintln!("[panel] show_panel_from_main: monitor={monitor_info:?} target_frame=({x}, {y})");
         let settings_state = app.try_state::<Arc<AppState>>();
@@ -734,7 +803,12 @@ fn position_panel_macos<R: tauri::Runtime>(
     let Some(geometry) = tray_appkit_geometry(tray) else {
         return false;
     };
-    let (x, y) = panel_origin(geometry.center_x, geometry.bottom_y, geometry.work);
+    // 位置记忆优先：有保存过原点就夹进托盘所在屏的工作区，否则按默认
+    // 挂在菜单栏图标下方。
+    let (x, y) = match remembered_origin(panel, geometry.work) {
+        Some(origin) => origin,
+        None => panel_origin(geometry.center_x, geometry.bottom_y, geometry.work),
+    };
     let Ok(raw) = panel.ns_window() else {
         return false;
     };
