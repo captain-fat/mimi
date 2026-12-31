@@ -2081,7 +2081,7 @@ pub fn set_panel_opacity(app: tauri::AppHandle, opacity: f64) {
         let Some(panel) = app.get_webview_window("panel") else {
             return;
         };
-        let opacity = opacity.clamp(0.3, 1.0) as f32;
+        let opacity = opacity.clamp(0.2, 1.0) as f32;
         #[cfg(target_os = "macos")]
         {
             use objc2::msg_send;

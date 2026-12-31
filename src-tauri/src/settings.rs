@@ -90,7 +90,7 @@ pub struct Settings {
     /// 悬浮窗显示的指标集合（键与前端 PANEL_METRICS 一致）。空数组 = 用默认集。
     #[serde(default)]
     pub panel_metrics: Vec<String>,
-    /// 悬浮窗透明度（0.3–1.0）。越界值在 clamp 里收拢。
+    /// 悬浮窗透明度（0.2–1.0）。越界值在 clamp 里收拢。
     #[serde(default = "default_panel_opacity")]
     pub panel_opacity: f64,
     /// 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。

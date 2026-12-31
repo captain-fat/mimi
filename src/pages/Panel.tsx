@@ -129,6 +129,8 @@ export function PanelPage() {
   const [pinned, setPinned] = useState(true);
   const [opacity, setOpacity] = useState(1);
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 透明度挡位弹层（20/40/60/80/100）：无极滑杆去掉后的离散选项。
+  const [opacityOpen, setOpacityOpen] = useState(false);
   // 极简模式：指标合并成单行窄条，窗口宽度随指标数加宽。
   const [minimal, setMinimal] = useState(false);
   const [systemReadings, setSystemReadings] = useState<{
@@ -206,6 +208,22 @@ export function PanelPage() {
       return next;
     });
   }, []);
+
+  // 透明度挡位：写回设置持久化（与极简模式同套路），窗口 alpha 由
+  // opacity 的同步 effect 调 set_panel_opacity 生效。
+  const OPACITY_LEVELS = [1, 0.8, 0.6, 0.4, 0.2] as const;
+  const handleOpacityLevel = useCallback(
+    (level: number) => {
+      setOpacity(level);
+      setOpacityOpen(false);
+      if (settings) {
+        void api
+          .updateSettings({ ...settings, panelOpacity: level })
+          .catch(() => undefined);
+      }
+    },
+    [settings],
+  );
 
   // 极简模式开关：写回设置持久化；窗口宽度由内容量出后同步。
   const handleToggleMinimal = useCallback(() => {
@@ -789,8 +807,63 @@ export function PanelPage() {
               )}
             </button>
             <span className="flex-1" />
-            {/* 控制簇：极简 / 指标选择 / 钉住 / 收起 */}
+            {/* 控制簇：透明度 / 极简 / 指标选择 / 钉住 / 收起 */}
             <div className="relative flex shrink-0 items-center gap-0.5">
+              {/* 透明度挡位按钮：无极滑杆去掉后的离散选项（20–100%） */}
+              <button
+                type="button"
+                title={t("panel.opacity")}
+                aria-label={t("panel.opacity")}
+                aria-expanded={opacityOpen}
+                onClick={() => setOpacityOpen((open) => !open)}
+                className={cx(
+                  "flex h-6 w-6 items-center justify-center rounded-[7px] text-ink3 transition-colors hover:bg-white/10 hover:text-ink",
+                  opacityOpen && "bg-white/10 text-ink",
+                )}
+              >
+                {/* 透明度图标：左半实心的圆（对比/明暗隐喻） */}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  className="h-3 w-3"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none" />
+                </svg>
+              </button>
+              {/* 透明度挡位弹层 */}
+              <AnimatePresence initial={false}>
+                {opacityOpen ? (
+                  <motion.div
+                    key="opacity-menu"
+                    initial={{ opacity: 0, y: -4, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.14, ease: easings.out }}
+                    className="absolute right-0 top-7 z-30 w-[96px] rounded-[11px] border border-line bg-surface p-1.5 shadow-[var(--shadow-card)]"
+                  >
+                    {OPACITY_LEVELS.map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => handleOpacityLevel(level)}
+                        className={cx(
+                          "flex w-full items-center justify-between rounded-[7px] px-1.5 py-1 text-[11px] text-ink hover:bg-white/8",
+                          Math.abs(opacity - level) < 0.01 && "text-accent",
+                        )}
+                      >
+                        <span>{Math.round(level * 100)}%</span>
+                        {Math.abs(opacity - level) < 0.01 ? (
+                          <Icon name="check" size={11} />
+                        ) : null}
+                      </button>
+                    ))}
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
               <button
                 type="button"
                 title={t("panel.minimalMode")}
