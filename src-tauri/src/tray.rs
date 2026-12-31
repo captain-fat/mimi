@@ -524,8 +524,10 @@ pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-/// Toggle the panel window under the status item: a click while it is visible
-/// hides it, otherwise position it beneath the clicked status item and show it.
+/// Toggle the panel window under the status item, sharing the main-window ↔
+/// panel state machine with the topbar button: panel visible → hide it and
+/// bring the main window back; otherwise show the panel beneath the status
+/// item and hide the main window (the app keeps running in the background).
 fn toggle_panel<R: tauri::Runtime>(tray: &tauri::tray::TrayIcon<R>) {
     let app = tray.app_handle();
     let Some(panel) = app.get_webview_window("panel") else {
@@ -554,6 +556,10 @@ fn toggle_panel<R: tauri::Runtime>(tray: &tauri::tray::TrayIcon<R>) {
     {
         let _ = panel.show();
         let _ = panel.set_focus();
+    }
+    // 与顶栏按钮同一套状态机：面板上屏后隐藏主窗口，应用驻留后台。
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
     }
     let _ = app.emit("panel://visibility", true);
 }
