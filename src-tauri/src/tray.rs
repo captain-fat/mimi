@@ -308,8 +308,11 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
 /// `set_focus()` calls `NSApp.activateIgnoringOtherApps(true)`, which breaks
 /// non-activating overlay semantics and can pull focus away from the fullscreen
 /// space.
-#[cfg(target_os = "macos")]
-fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
+/// 上屏时把 alpha 恢复到设置值：tao 创建窗口时 alphaValue 初始为 0，而 Tauri
+/// 的 `show()`（orderFront）不会恢复它——前端在窗口隐藏期就按 settings 调过
+/// set_panel_opacity，若那次落在窗口创建前或 alpha 为 0 的窗口上，面板就会以
+/// 全透明上屏（is_visible 仍为 true，肉眼却什么都看不见）。
+pub fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     let Ok(raw) = panel.ns_window() else {
         let _ = panel.show();
         return;
@@ -319,18 +322,23 @@ fn show_panel_macos<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         return;
     }
     let window = unsafe { &*(raw as *const NSWindow) };
+    // alpha 恢复到设置值：settings 可达时用它，否则回落不透明。clamp 到
+    // 0.3–1.0 与 set_panel_opacity 同口径。
+    let alpha = panel
+        .app_handle()
+        .try_state::<Arc<AppState>>()
+        .map(|state| state.settings.read().value.panel_opacity)
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0.3, 1.0))
+        .unwrap_or(1.0);
+    window.setAlphaValue(alpha);
     window.orderFrontRegardless();
     window.makeKeyAndOrderFront(None);
-    // 诊断：alphaValue 为 0 或内容空白都会造成“窗口在屏上却看不见”。
-    // 临时涂不透明红底：能看到红块 → 窗口合成正常、问题在 webview 内容；
-    // 看不到 → 窗口层面没合成。
-    unsafe {
-        let alpha: f32 = objc2::msg_send![window, alphaValue];
-        eprintln!("[panel] show_panel_macos: alpha={alpha}");
-        use objc2_app_kit::NSColor;
-        let red = NSColor::colorWithRed_green_blue_alpha(1.0, 0.0, 0.0, 1.0);
-        window.setBackgroundColor(Some(&red));
-    }
+    let frame = window.frame();
+    eprintln!(
+        "[panel] show_panel_macos: alpha={alpha:.2} frame=({}, {}, {}x{})",
+        frame.origin.x, frame.origin.y, frame.size.width, frame.size.height,
+    );
 }
 
 /// Whether the panel has ever become the key window. A non-activating NSPanel
