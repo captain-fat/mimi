@@ -3,6 +3,11 @@
 本文件面向在本仓库工作的所有 AI 助手与自动化代理（含 worktree 里的代理）。
 它只约束本仓库，不改变任何全局配置。
 
+## 提交署名
+
+- 提交信息**不要**附加 `Co-authored-by: Chatbox <chatbox@chatboxai.com>` 尾注，
+  作者只保留仓库配置的真实开发者（captainslow667）。
+
 ## 铁律：改动只走 PR
 
 **任何新需求、修复或优化都必须从最新的 `origin/main` 新建分支完成，不允许直接修改 `main` 分支。** 包括本地 `main`：不允许直接改工作区、在 `main` 上 `git commit`，也不允许 `git push origin main`。
