@@ -412,6 +412,7 @@ pub fn hide_panel_on_focus_loss<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         .map(|state| state.settings.read().value.panel_pinned)
         .unwrap_or(false);
     if pinned {
+        eprintln!("[panel] focus-loss ignored: pinned");
         return;
     }
     // 从未真正获得过焦点的非激活面板（主窗口紧随其后被隐藏时常见）：

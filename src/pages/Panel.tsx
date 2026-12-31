@@ -631,7 +631,6 @@ export function PanelPage() {
         <header className="flex shrink-0 flex-col gap-1.5">
           <div
             className="flex cursor-grab items-center gap-2 active:cursor-grabbing"
-            data-tauri-drag-region
             onMouseDown={handleHeaderMouseDown}
           >
             <TrayHeader

@@ -356,6 +356,15 @@ pub fn run() {
                     if !focused {
                         tray::hide_panel_on_focus_loss(window.app_handle());
                     }
+                    // 诊断：失焦后窗口到底在哪、可不可见。
+                    let vis = window.is_visible();
+                    let pos = window.outer_position();
+                    eprintln!(
+                        "[panel] after focus change: is_visible={vis:?} outer_position={pos:?}"
+                    );
+                }
+                if let tauri::WindowEvent::Moved(pos) = event {
+                    eprintln!("[panel] window event: Moved({pos:?})");
                 }
             }
         })
