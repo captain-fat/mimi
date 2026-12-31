@@ -375,6 +375,7 @@ fn toggle_panel<R: tauri::Runtime>(tray: &tauri::tray::TrayIcon<R>) {
     // Re-assert the NSPanel class, level, and space behavior right before
     // showing so the panel stays above any fullscreen space.
     configure_panel(&panel);
+    eprintln!("[panel] toggle_panel: was hidden, showing via tray path");
     #[cfg(target_os = "macos")]
     {
         let _ = position_panel_macos(tray, &panel);
@@ -413,6 +414,11 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         // position_panel_macos 同一套：setFrameOrigin 直接设窗口位置。
         use objc2::msg_send;
         use objc2_app_kit::NSWindow;
+        let monitor_info = monitor.clone().map(|m| {
+            let pos = m.position();
+            let size = m.size();
+            (pos.x, pos.y, size.width, size.height, m.scale_factor())
+        });
         let (x, y) = match monitor {
             Some(monitor) => {
                 let scale = monitor.scale_factor();
@@ -427,6 +433,7 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             }
             None => (80.0, 80.0),
         };
+        eprintln!("[panel] show_panel_from_main: monitor={monitor_info:?} target_frame=({x}, {y})");
         let Ok(raw) = panel.ns_window() else {
             let _ = panel.show();
             let _ = app.emit("panel://visibility", true);
@@ -442,8 +449,21 @@ pub fn show_panel_from_main<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         unsafe {
             let point = objc2_foundation::NSPoint::new(x, y);
             let _: () = msg_send![window, setFrameOrigin:point];
+            let frame = window.frame();
+            eprintln!(
+                "[panel] ns_window={raw:?} class={} frame=({}, {}, {}x{})",
+                window.class().name().to_string_lossy(),
+                frame.origin.x,
+                frame.origin.y,
+                frame.size.width,
+                frame.size.height,
+            );
         }
         show_panel_macos(&panel);
+        eprintln!(
+            "[panel] after show_panel_macos: is_visible={:?}",
+            panel.is_visible()
+        );
     }
     #[cfg(not(target_os = "macos"))]
     {

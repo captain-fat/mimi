@@ -1964,33 +1964,40 @@ pub fn show_main_window(app: tauri::AppHandle) {
 
 /// 悬浮窗切换：主窗口可见时隐藏主窗口并显示面板；面板可见时隐藏面板并
 /// 显示主窗口。顶栏按钮与托盘图标共用这一套状态机。
+/// 同步命令跑在 Tauri 的工作线程上，而面板的显隐/定位全是裸 AppKit 调用
+/// （setFrameOrigin、orderFrontRegardless），AppKit 必须在主线程执行，否则
+/// 静默失效——整个状态机派发回主线程跑。
 #[tauri::command]
 pub fn toggle_floating_panel(app: tauri::AppHandle) {
-    use tauri::Emitter;
-    let main = app.get_webview_window("main");
-    let panel = app.get_webview_window("panel");
-    let panel_visible = panel
-        .as_ref()
-        .and_then(|window| window.is_visible().ok())
-        .unwrap_or(false);
-    if panel_visible {
-        // 面板可见 → 收起面板，回到主窗口。
-        if let Some(window) = &panel {
+    let handle = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        use tauri::Emitter;
+        let main = app.get_webview_window("main");
+        let panel = app.get_webview_window("panel");
+        let panel_visible = panel
+            .as_ref()
+            .and_then(|window| window.is_visible().ok())
+            .unwrap_or(false);
+        eprintln!("[panel] toggle: panel_visible={panel_visible}");
+        if panel_visible {
+            // 面板可见 → 收起面板，回到主窗口。
+            if let Some(window) = &panel {
+                let _ = window.hide();
+            }
+            if let Some(window) = &main {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            let _ = app.emit("panel://visibility", false);
+            return;
+        }
+        // 主窗口可见 → 先显示面板再隐藏主窗口：app 短暂没有可见窗口时
+        // NSPanel 的 orderFrontRegardless 可能不生效，先让面板上屏再收主窗。
+        crate::tray::show_panel_from_main(&app);
+        if let Some(window) = &main {
             let _ = window.hide();
         }
-        if let Some(window) = &main {
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
-        let _ = app.emit("panel://visibility", false);
-        return;
-    }
-    // 主窗口可见 → 先显示面板再隐藏主窗口：app 短暂没有可见窗口时
-    // NSPanel 的 orderFrontRegardless 可能不生效，先让面板上屏再收主窗。
-    crate::tray::show_panel_from_main(&app);
-    if let Some(window) = &main {
-        let _ = window.hide();
-    }
+    });
 }
 
 /// 悬浮窗钉住开关：写入设置并广播，面板窗口据此决定是否跳过失焦隐藏。
@@ -2010,23 +2017,27 @@ pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
 /// 直接拿 NSWindow 指针设 alphaValue（与 tray.rs 的 ns_window 同口径）。
 #[tauri::command]
 pub fn set_panel_opacity(app: tauri::AppHandle, opacity: f64) {
-    let Some(panel) = app.get_webview_window("panel") else {
-        return;
-    };
-    let opacity = opacity.clamp(0.3, 1.0) as f32;
-    #[cfg(target_os = "macos")]
-    {
-        use objc2::msg_send;
-        use objc2_app_kit::NSWindow;
-        let Ok(raw) = panel.ns_window() else { return };
-        if raw.is_null() {
+    // alphaValue 是 AppKit 调用，派发回主线程执行（同步命令跑在工作线程）。
+    let handle = app.clone();
+    let _ = handle.run_on_main_thread(move || {
+        let Some(panel) = app.get_webview_window("panel") else {
             return;
+        };
+        let opacity = opacity.clamp(0.3, 1.0) as f32;
+        #[cfg(target_os = "macos")]
+        {
+            use objc2::msg_send;
+            use objc2_app_kit::NSWindow;
+            let Ok(raw) = panel.ns_window() else { return };
+            if raw.is_null() {
+                return;
+            }
+            let window = unsafe { &*(raw as *const NSWindow) };
+            unsafe {
+                let _: () = msg_send![window, setAlphaValue:opacity];
+            }
         }
-        let window = unsafe { &*(raw as *const NSWindow) };
-        unsafe {
-            let _: () = msg_send![window, setAlphaValue:opacity];
-        }
-    }
+    });
     #[cfg(not(target_os = "macos"))]
     {
         let _ = opacity;
