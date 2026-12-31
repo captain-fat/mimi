@@ -2,6 +2,7 @@
 // Copyright (c) 2026 wangzhuo
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -165,6 +166,24 @@ export function PanelPage() {
       void api.setPanelPinned(next).catch(() => undefined);
       return next;
     });
+  }, []);
+
+  // 头部拖拽：data-tauri-drag-region 的原生拖拽区对子元素不生效，而头部
+  // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。与主窗口顶栏同一
+  // 套 JS 兜底：左键按下、目标不是按钮类控件时调 startDragging()。
+  const handleHeaderMouseDown = useCallback((event: ReactMouseEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, a, input, select, textarea, [role="button"], [role="tab"]',
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    void getCurrentWindow().startDragging();
   }, []);
 
   const handleMetricToggle = useCallback(
@@ -669,6 +688,7 @@ export function PanelPage() {
           <div
             className="flex cursor-grab items-center gap-2 active:cursor-grabbing"
             data-tauri-drag-region
+            onMouseDown={handleHeaderMouseDown}
           >
             <TrayHeader
               brand={
