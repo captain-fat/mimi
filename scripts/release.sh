@@ -224,17 +224,40 @@ fi
 step "6/6 tag 与 release"
 collect_assets
 PREV="$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || true)"
-notes_args
-scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
-make_update_manifest
 
 git rev-parse --verify "$TAG" >/dev/null 2>&1 || git tag "$TAG"
+THANKS_ARGS=()
+if [ "$PUSH" = 1 ]; then
+    # 先推 tag，GitHub 的 release notes 生成器才能按 tag 区间找出首次贡献者。
+    git push origin "$TAG"
+    if [ -n "$PREV" ]; then
+        if ! contributors="$(scripts/first-contributors.sh "$TAG" "$PREV")"; then
+            echo "warning: 无法从 GitHub 读取首次贡献者，release 正文将不含致谢段" >&2
+            contributors=""
+        fi
+        while IFS= read -r contributor; do
+            if [ -n "$contributor" ]; then
+                THANKS_ARGS+=(--new-contributor "$contributor")
+            fi
+        done <<< "$contributors"
+    fi
+elif [ -n "$PREV" ]; then
+    echo "note: --no-push 不推送 tag，跳过首次贡献者致谢；正式发布时会自动补上" >&2
+fi
+
+notes_args
+if [ "${#THANKS_ARGS[@]}" -gt 0 ]; then
+    scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" "${THANKS_ARGS[@]}" > "$STAGE/notes.md"
+else
+    scripts/release-notes.sh "$VERSION" "${NOTES_ARGS[@]}" > "$STAGE/notes.md"
+fi
+make_update_manifest
+
 ASSETS=("$STAGE/MIMI-$VERSION.dmg" \
     "$STAGE/MIMI-$VERSION-$UPDATER_ARCH.app.tar.gz" \
     "$STAGE/MIMI-$VERSION-$UPDATER_ARCH.app.tar.gz.sig" \
     "$STAGE/update.json")
 if [ "$PUSH" = 1 ]; then
-    git push origin "$TAG"
     gh release create "$TAG" ${PRERELEASE:+"$PRERELEASE"} --title "MIMI $VERSION: $SUMMARY" --notes-file "$STAGE/notes.md" "${ASSETS[@]}"
     git push origin HEAD
 else
