@@ -751,45 +751,32 @@ export function PanelPage() {
           ))}
         </div>
 
-        {/* 活跃会话：占满卡片剩余高度并内部滚动（卡片本身不滚动），
-            剩余高度保证至少完整一行。 */}
-        <TraySessionList
-          fill
-          maxVisible={Infinity}
-          title={t("overview.activeSessions")}
-          countLabel={
-            activeRows.length > 0
-              ? activeRows.some((row) => row.phase === "queued")
+        {/* 活跃会话：有任务时才出现，高度随任务数自适应（超出 220px
+            内部滚动）；空闲时整块不渲染，不占任何空间。 */}
+        {activeRows.length > 0 ? (
+          <TraySessionList
+            maxVisible={Infinity}
+            title={t("overview.activeSessions")}
+            countLabel={
+              activeRows.some((row) => row.phase === "queued")
                 ? `${t("overview.inProgress", { count: activeRows.length })} · ${t("overview.queuedCount", { count: activeRows.filter((row) => row.phase === "queued").length })}`
                 : t("overview.inProgress", { count: activeRows.length })
-              : undefined
-          }
-          statusRight={
-            activeRows.length === 0
-              ? running
-                ? t("overview.standingBy")
-                : t("overview.idle")
-              : undefined
-          }
-          emptyIcon="pulse"
-          emptyLabel={
-            running
-              ? t("overview.noActiveRequests")
-              : t("overview.engineNotRunning")
-          }
-        >
-          {activeRows.map((row) => (
-            <PanelSessionItem
-              key={row.id}
-              row={row}
-              onStop={(id) => void handleStopRequest(id)}
-            />
-          ))}
-        </TraySessionList>
+            }
+          >
+            {activeRows.map((row) => (
+              <PanelSessionItem
+                key={row.id}
+                row={row}
+                onStop={(id) => void handleStopRequest(id)}
+              />
+            ))}
+          </TraySessionList>
+        ) : null}
 
         {/* 底部工具条：透明度滑杆 + 退出（v7 设计里没有引擎控制按钮，
-            退出收进这里的小图标）。 */}
-        <div className="flex shrink-0 items-center gap-2 px-1 pt-1">
+            退出收进这里的小图标）。会话区空闲时整块不渲染，mt-auto
+            把工具条压到卡片底部。 */}
+        <div className="mt-auto flex shrink-0 items-center gap-2 px-1 pt-1">
           <span className="shrink-0 text-[10px] text-ink3">{t("panel.opacity")}</span>
           <input
             type="range"
