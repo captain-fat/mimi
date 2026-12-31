@@ -159,10 +159,8 @@ export function PanelPage() {
   }, []);
 
   // 头部拖拽：data-tauri-drag-region 的原生拖拽区对子元素不生效，而头部
-  // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。tao 的
-  // startDragging 依赖 NSApp.currentEvent，从 JS 异步 invoke 到达时
-  // mousedown 已派发完、事件为 nil，拖拽空转；改调自合成的
-  // drag_panel（后端主线程合成 LeftMouseDown 直接跑拖拽循环）。
+  // 整行被 TrayHeader 内容元素填满，原生路径永远不触发。与主窗口顶栏同一
+  // 套 JS 兜底：左键按下、目标不是按钮类控件时调 startDragging()。
   const handleHeaderMouseDown = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -175,26 +173,7 @@ export function PanelPage() {
       return;
     }
     event.preventDefault();
-    void invoke("drag_panel").catch(() => undefined);
-  }, []);
-
-  // 拖拽中标志：任何按下（头部拖窗、透明度滑杆）都置 true，松手置
-  // false。performWindowDrag / 滑杆拖拽会话会阻塞或打断主线程的焦点
-  // 事件，失焦收起看到标志就跳过，面板不会被拖没。
-  useEffect(() => {
-    if (!("__TAURI_INTERNALS__" in window)) return;
-    const onDown = () => {
-      void invoke("set_panel_dragging", { dragging: true }).catch(() => undefined);
-    };
-    const onUp = () => {
-      void invoke("set_panel_dragging", { dragging: false }).catch(() => undefined);
-    };
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("mouseup", onUp);
-    };
+    void getCurrentWindow().startDragging();
   }, []);
 
   const handleMetricToggle = useCallback(
@@ -633,6 +612,7 @@ export function PanelPage() {
         <header className="flex shrink-0 flex-col gap-1.5">
           <div
             className="flex cursor-grab items-center gap-2 active:cursor-grabbing"
+            data-tauri-drag-region
             onMouseDown={handleHeaderMouseDown}
           >
             <TrayHeader

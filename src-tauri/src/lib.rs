@@ -357,11 +357,22 @@ pub fn run() {
                     if !focused {
                         tray::hide_panel_on_focus_loss(window.app_handle());
                     }
-                    // 诊断：失焦后窗口到底在哪、可不可见。
+                    // 诊断：失焦后窗口到底在哪、可不可见、alpha 多少。
                     let vis = window.is_visible();
                     let pos = window.outer_position();
+                    #[cfg(target_os = "macos")]
+                    let alpha = window
+                        .ns_window()
+                        .ok()
+                        .filter(|raw| !raw.is_null())
+                        .map(|raw| {
+                            let w = unsafe { &*(raw as *const objc2_app_kit::NSWindow) };
+                            w.alphaValue()
+                        });
+                    #[cfg(not(target_os = "macos"))]
+                    let alpha: Option<f64> = None;
                     eprintln!(
-                        "[panel] after focus change: is_visible={vis:?} outer_position={pos:?}"
+                        "[panel] after focus change: is_visible={vis:?} outer_position={pos:?} alpha={alpha:?}"
                     );
                 }
                 if let tauri::WindowEvent::Moved(pos) = event {
