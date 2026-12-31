@@ -710,8 +710,19 @@ export function PanelPage() {
                   minimal && "bg-accent/15 text-accent",
                 )}
               >
-                {/* 极简图标：居中一条横线 */}
-                <span className="block h-[2px] w-3 rounded-full bg-current" />
+                {/* 极简图标：向下收窄箭头（两条斜线收成一点） */}
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="h-3 w-3"
+                  aria-hidden="true"
+                >
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
               <button
                 type="button"
