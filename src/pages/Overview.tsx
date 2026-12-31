@@ -39,6 +39,7 @@ import {
   modelQuant,
   rate,
   relativeTime,
+  todayKey,
   tokens,
   tokensShort,
   uptime,
@@ -67,6 +68,9 @@ type RequestFilter = "all" | "chat" | "api";
 // 概览的实时轮询统一为一秒一拍：解码读数由 store 的共享管线驱动，
 // 米器采样跟同一节奏。
 const METRICS_POLL_MS = 1000;
+
+// 已节省卡的视图偏好（total/today），与 updater.ts 的渠道选择同模式。
+const SAVINGS_VIEW_STORAGE_KEY = "mimi.overview.savingsView";
 
 function tokenPair(done: number, total: number): string {
   if (total >= 100000) {
@@ -316,6 +320,49 @@ export function OverviewPage() {
     cacheDiscount,
   );
   const totalTokens = savingsTotals.prompt + savingsTotals.completion;
+
+  // 已节省卡的视图：累计 / 今日，点击切换并记住选择（localStorage 在受限
+  // 环境可能抛异常，读写都包 try/catch，仿 updater.ts 的模式）。
+  const [savingsView, setSavingsView] = useState<"total" | "today">(() => {
+    try {
+      return localStorage.getItem(SAVINGS_VIEW_STORAGE_KEY) === "today"
+        ? "today"
+        : "total";
+    } catch {
+      return "total";
+    }
+  });
+  const toggleSavingsView = () => {
+    setSavingsView((view) => {
+      const next = view === "total" ? "today" : "total";
+      try {
+        localStorage.setItem(SAVINGS_VIEW_STORAGE_KEY, next);
+      } catch {
+        // 忽略：写不进去只影响下次启动的默认视图。
+      }
+      return next;
+    });
+  };
+
+  // 今日口径：台账里没有今天的记录时全部记 0，不算异常。
+  const todayRecord = live.usage.days[todayKey()];
+  const todayTokens = todayRecord
+    ? todayRecord.promptTokens + todayRecord.completionTokens
+    : 0;
+  const todaySavings = todayRecord
+    ? estimateSavings(
+        todayRecord.promptTokens,
+        Math.min(todayRecord.cachedTokens ?? 0, todayRecord.promptTokens),
+        todayRecord.completionTokens,
+        inputPrice,
+        outputPrice,
+        cacheDiscount,
+      )
+    : 0;
+
+  const savingsAmount = savingsView === "total" ? totalSavings : todaySavings;
+  const savingsTokenCount =
+    savingsView === "total" ? totalTokens : todayTokens;
 
   const activeCount = running
     ? Math.max(runtime?.activeRequests ?? 0, live.active.length)
@@ -1147,10 +1194,11 @@ export function OverviewPage() {
             </div>
           </SpotlightCard>
 
-          {/* 已省钱：累计 token × 参考价格；未填价格时给出去设置填价的引导 */}
+          {/* 已节省：点击在累计/今日间切换；未填价格时给出去设置填价的引导 */}
           <SpotlightCard
-            className="flex min-h-0 flex-col px-4 py-3"
+            className="flex min-h-0 cursor-pointer flex-col px-4 py-3"
             padding="none"
+            onClick={toggleSavingsView}
           >
             <div className="flex items-center gap-2">
               <span
@@ -1160,7 +1208,21 @@ export function OverviewPage() {
                   background: "color-mix(in oklab, var(--accent) 12%, transparent)",
                 }}
               >
-                <Icon name="sparkles" size={13} />
+                {/* 圆内 ¥：midou-ui 图标库无货币图标，按 Phosphor regular 风格内联 */}
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 256 256"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={20}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="128" cy="128" r="96" />
+                  <path d="M92 76l36 52 36-52M128 128v60M96 148h64M96 172h64" />
+                </svg>
               </span>
               <span className="truncate text-[12.5px] font-medium text-ink2">
                 {t("overview.savingsTitle")}
@@ -1168,17 +1230,25 @@ export function OverviewPage() {
             </div>
 
             <div className="my-auto min-w-0">
-              <div
-                className={cx(
-                  "num truncate text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
-                  pricesSet ? "text-ink" : "text-ink3",
-                )}
-              >
-                {pricesSet ? `¥${totalSavings.toFixed(2)}` : "—"}
+              <div className="flex items-baseline gap-1.5">
+                <div
+                  className={cx(
+                    "num truncate text-[26px] leading-none font-semibold tracking-[-0.035em] transition-colors",
+                    pricesSet ? "text-ink" : "text-ink3",
+                  )}
+                >
+                  {pricesSet ? `¥${savingsAmount.toFixed(2)}` : "—"}
+                </div>
+                {/* 口径小字：与下一行 token 小字同字号同色，基线对齐金额底部 */}
+                <span className="num shrink-0 text-[11px] leading-none font-medium text-ink3">
+                  {savingsView === "total"
+                    ? t("overview.savingsViewTotal")
+                    : t("overview.savingsViewToday")}
+                </span>
               </div>
               <div className="num mt-1 text-[11px] leading-snug font-medium text-ink3 break-words">
                 {pricesSet
-                  ? t("overview.savingsTokens", { count: tokens(totalTokens) })
+                  ? t("overview.savingsTokens", { count: tokens(savingsTokenCount) })
                   : t("overview.savingsNeedPrice")}
               </div>
             </div>

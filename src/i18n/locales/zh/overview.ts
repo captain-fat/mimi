@@ -26,7 +26,9 @@ export default {
   kvRecentAvg: "近 20 次请求均值",
   kvNoData: "暂无命中数据",
   savingsTitle: "已节省",
-  savingsTokens: "累计 {{count}} tokens",
+  savingsViewTotal: "累计",
+  savingsViewToday: "今日",
+  savingsTokens: "{{count}} tokens",
   savingsNeedPrice: "在设置-通用里填写参考价格",
   live: "实时",
   // System status
