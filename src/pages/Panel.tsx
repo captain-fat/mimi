@@ -744,7 +744,7 @@ export function PanelPage() {
               disabled={!engine || powerBusy}
               onClick={() => void handlePower()}
               className={cx(
-                "flex h-6 w-6 flex-none items-center justify-center rounded-[7px] transition-colors",
+                "flex h-6 w-6 flex-none items-center justify-center rounded-[7px] outline-none transition-colors focus:outline-none focus-visible:outline-none",
                 !engine || powerBusy
                   ? "text-ink3/40"
                   : powerOn
