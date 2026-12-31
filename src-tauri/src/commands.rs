@@ -2000,7 +2000,8 @@ pub fn toggle_floating_panel(app: tauri::AppHandle) {
     });
 }
 
-/// 悬浮窗钉住开关：写入设置并广播，面板窗口据此决定是否跳过失焦隐藏。
+/// 悬浮窗钉住开关：写入设置并广播，面板窗口据此决定是否跳过失焦隐藏；
+/// 同时重新配置窗口层级：钉住 = 全空间置顶浮窗，未钉住 = 普通浮动面板。
 #[tauri::command]
 pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
     let mut settings = state.settings.read().value.clone();
@@ -2009,6 +2010,14 @@ pub fn set_panel_pinned(state: Shared<'_>, pinned: bool) -> Result<(), String> {
         let mut store = state.settings.write();
         store.update(settings)?
     };
+    // 先改内存值再重新配置窗口，configure_panel 读到的是新状态。
+    {
+        let mut store = state.settings.write();
+        store.value.panel_pinned = pinned;
+    }
+    if let Some(panel) = state.app.get_webview_window("panel") {
+        crate::tray::configure_panel(&panel);
+    }
     state.emit("settings://changed", saved.clone());
     Ok(())
 }

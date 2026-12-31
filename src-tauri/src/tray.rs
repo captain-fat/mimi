@@ -227,10 +227,13 @@ pub fn refresh(state: &AppState) {
     }
 }
 
-/// Configure the tray panel as a non-activating floating `NSPanel` that sits at
-/// `NSPopUpMenuWindowLevel` across all spaces, including another app's
-/// fullscreen space. Ordinary `NSWindow` instances are pushed behind fullscreen
-/// apps or trigger a space switch when `ActivationPolicy::Regular` is active.
+/// Configure the tray panel as a non-activating floating `NSPanel`. 钉住
+/// （settings.panelPinned）决定两档行为：
+/// - 钉住：`NSPopUpMenuWindowLevel` + 全空间，跨所有桌面置顶，含别的应用
+///   的全屏空间；
+/// - 未钉住：普通 `NSFloatingWindowLevel`，只留在当前空间，会被普通窗口
+///   盖住，失焦即收起。
+///
 /// Safe to call repeatedly: every mutation is guarded or idempotent.
 pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
     #[cfg(target_os = "macos")]
@@ -238,8 +241,15 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         use objc2::runtime::AnyObject;
         use objc2::ClassType;
         use objc2_app_kit::{
-            NSPopUpMenuWindowLevel, NSWindowCollectionBehavior, NSWindowStyleMask,
+            NSFloatingWindowLevel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior,
+            NSWindowStyleMask,
         };
+        // 钉住状态决定层级与空间行为。
+        let pinned = panel
+            .app_handle()
+            .try_state::<Arc<AppState>>()
+            .map(|state| state.settings.read().value.panel_pinned)
+            .unwrap_or(false);
         let Ok(raw) = panel.ns_window() else {
             return;
         };
@@ -291,12 +301,17 @@ pub fn configure_panel<R: tauri::Runtime>(panel: &tauri::WebviewWindow<R>) {
         // Do not combine `MoveToActiveSpace` with `CanJoinAllSpaces` — AppKit
         // rejects that combination.
         window.setHidesOnDeactivate(false);
-        window.setLevel(NSPopUpMenuWindowLevel);
-        window.setCollectionBehavior(
-            NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::FullScreenAuxiliary
-                | NSWindowCollectionBehavior::IgnoresCycle,
-        );
+        if pinned {
+            window.setLevel(NSPopUpMenuWindowLevel);
+            window.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary
+                    | NSWindowCollectionBehavior::IgnoresCycle,
+            );
+        } else {
+            window.setLevel(NSFloatingWindowLevel);
+            window.setCollectionBehavior(NSWindowCollectionBehavior::empty());
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
