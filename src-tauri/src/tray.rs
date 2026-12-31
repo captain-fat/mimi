@@ -38,8 +38,44 @@ define_class!(
         fn can_become_main_window(&self) -> bool {
             false
         }
+
+        /// 点击穿透：只放行前端上报的可点矩形（头部行、会话停止按钮），
+        /// 矩形之外的透明区域 hitTest 返回 nil，点击落到下层窗口。
+        /// 矩形用 CSS 像素、窗口左上角原点（与 getBoundingClientRect 同
+        /// 口径）；hitTest 的 point 是窗口坐标（左下原点），换算：
+        /// top = 窗口高 - rect.y，底 = top - rect.h。空列表 = 整窗可点
+        /// （加载期回落）。
+        #[unsafe(method(hitTest:))]
+        fn hit_test(&self, point: objc2_foundation::NSPoint) -> *mut NSObject {
+            let rects = PANEL_HIT_RECTS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !rects.is_empty() {
+                let height = self.frame().size.height;
+                let inside = rects.iter().any(|&[x, y, w, h]| {
+                    let top = height - y;
+                    point.x >= x && point.x <= x + w && point.y >= top - h && point.y <= top
+                });
+                if !inside {
+                    return std::ptr::null_mut();
+                }
+            }
+            unsafe {
+                objc2::msg_send![
+                    super(
+                        self,
+                        <objc2_app_kit::NSWindow as objc2::ClassType>::class()
+                    ),
+                    hitTest:point
+                ]
+            }
+        }
     }
 );
+
+/// 点击穿透的可点矩形（CSS 像素，窗口左上角原点，[x, y, w, h]）。
+/// 前端布局变化后上报；hitTest 在主线程读，Mutex 即可。
+pub static PANEL_HIT_RECTS: std::sync::Mutex<Vec<[f64; 4]>> = std::sync::Mutex::new(Vec::new());
 
 use crate::engine::runtime::EngineRuntimeView;
 use crate::metrics::MetricsSnapshot;

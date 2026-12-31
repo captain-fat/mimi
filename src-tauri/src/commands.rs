@@ -2049,9 +2049,49 @@ pub fn set_panel_size(app: tauri::AppHandle, width: f64, height: f64) {
         let Some(panel) = app_for_task.get_webview_window("panel") else {
             return;
         };
+        // 尺寸变化时保持右上角固定：tao 的 set_size 保持左下原点，高度
+        // 一变顶边就跳（面板视觉上靠顶边定位，内容高度又随弹层/会话
+        // 增减变化），改成钉住右上角：新原点 = 旧右上角 - 新尺寸。
+        #[cfg(target_os = "macos")]
+        {
+            use objc2::msg_send;
+            use objc2_app_kit::NSWindow;
+            if let Ok(raw) = panel.ns_window() {
+                if !raw.is_null() {
+                    let window = unsafe { &*(raw as *const NSWindow) };
+                    let frame = window.frame();
+                    let right = frame.origin.x + frame.size.width;
+                    let top = frame.origin.y + frame.size.height;
+                    let _ = panel
+                        .set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
+                    let frame = window.frame();
+                    let new_x = right - frame.size.width;
+                    let new_y = top - frame.size.height;
+                    if (new_x - frame.origin.x).abs() > 0.5 || (new_y - frame.origin.y).abs() > 0.5
+                    {
+                        unsafe {
+                            let point = objc2_foundation::NSPoint::new(new_x, new_y);
+                            let _: () = msg_send![window, setFrameOrigin:point];
+                        }
+                    }
+                    eprintln!("[panel] set_panel_size: ({width}, {height}) 钉右上角");
+                    return;
+                }
+            }
+        }
         let _ = panel.set_size(tauri::Size::Logical(tauri::LogicalSize::new(width, height)));
         eprintln!("[panel] set_panel_size: ({width}, {height})");
     });
+}
+
+/// 点击穿透区域上报：前端把可点元素（头部行、会话停止按钮）的矩形
+/// （CSS 像素，窗口左上角原点）存进 PANEL_HIT_RECTS，NSPanel 的 hitTest
+/// 只放行这些矩形，透明区点击落到下层窗口。空列表 = 整窗可点。
+#[tauri::command]
+pub fn set_panel_click_regions(regions: Vec<[f64; 4]>) {
+    *crate::tray::PANEL_HIT_RECTS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = regions;
 }
 
 /// 面板原生拖拽：tao 的 startDragging 依赖 NSApp.currentEvent，从 JS 异步

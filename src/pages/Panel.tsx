@@ -494,6 +494,31 @@ export function PanelPage() {
     ],
   );
 
+  // 点击穿透区域上报：把带 data-panel-hit 的元素（头部行、会话停止
+  // 按钮）的矩形（CSS 像素，窗口左上角原点）发给 Rust，NSPanel 的
+  // hitTest 只放行这些矩形，透明区点击落到下层窗口。布局变化（指标
+  // 增减/弹层开关/会话增删/窗口尺寸同步）后重报；ResizeObserver 兜底。
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const report = () => {
+      const root = contentRef.current;
+      if (!root) return;
+      const rects = Array.from(
+        root.querySelectorAll<HTMLElement>("[data-panel-hit]"),
+      ).map((el) => {
+        const r = el.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height] as [number, number, number, number];
+      });
+      void invoke("set_panel_click_regions", { regions: rects }).catch(
+        () => undefined,
+      );
+    };
+    report();
+    const observer = new ResizeObserver(report);
+    if (contentRef.current) observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [snapshot, minimal, pickerOpen, opacityOpen, activeRows]);
+
   // 服务端 60 秒采样只覆盖解码；预填速率在面板侧按同一秒拍攒出 60 秒曲线，
   // 空洞由 contiguousRateSeries 断线（库 Sparkline 无时间轴，见其定义）。
   prefillValueRef.current = prefill.value;
@@ -813,6 +838,7 @@ export function PanelPage() {
           <div
             className="flex h-[34px] shrink-0 cursor-grab items-center gap-2 active:cursor-grabbing"
             data-tauri-drag-region
+            data-panel-hit
             onMouseDown={handleHeaderMouseDown}
           >
             {/* 退出按钮：从底部独占一行移到左上角 MIMI 左侧，省一行空间。
@@ -1305,6 +1331,7 @@ function PanelSessionItem({
       {row.cancellable ? (
         <button
           type="button"
+          data-panel-hit
           aria-label={t("overview.stopRequest")}
           title={t("overview.stopRequest")}
           onClick={() => onStop(row.id)}

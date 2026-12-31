@@ -333,6 +333,7 @@ pub fn run() {
             commands::set_panel_dragging,
             commands::drag_panel,
             commands::set_panel_size,
+            commands::set_panel_click_regions,
             commands::set_panel_opacity,
             commands::quit_app,
             commands::open_path,
