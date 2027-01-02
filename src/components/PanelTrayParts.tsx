@@ -721,8 +721,10 @@ export function TraySessionList({
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2 px-0.5">
         <span className="text-[12px] font-semibold text-ink">{title}</span>
         {countLabel ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-good">
-            <PulseDot size={5} color="var(--good)" active={hasItems} />
+          // 颜色收敛：计数标签不再用 good 绿（绿色留给解码相位），
+          // 改 ink2 灰字 + 灰点。
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink2">
+            <PulseDot size={5} color="var(--ink3)" active={hasItems} />
             {countLabel}
           </span>
         ) : statusRight ? (

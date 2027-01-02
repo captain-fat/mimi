@@ -42,6 +42,7 @@ import {
 } from "../lib/overviewMetrics";
 import {
   PANEL_METRIC_GROUPS,
+  PANEL_METRIC_ORDER,
   resolvePanelMetrics,
   type PanelMetricKey,
 } from "../lib/panelMetrics";
@@ -215,10 +216,10 @@ export function PanelPage() {
         drawerMinHeight,
       );
       const bar = minimalRef.current;
-      // 极简模式：窄条每行最多 5 格（max-content 网格，宽度由内容定），
+      // 极简模式：指标合并成一行流（flex-wrap，窗口窄时自动换行），
       // 窗口宽直接量窄条自身 offsetWidth，再加窗口内边距(p-2=8×2)
-      // +卡片内边距(p-2.5=10×2)+余量(≈4)。scrollWidth 量的是被窗口
-      // 压后的宽，不可靠；窄条自己 shrink-0 + max-content 不被压。
+      // +窄条内边距(px-2.5=10×2)+余量(≈4)。scrollWidth 量的是被窗口
+      // 压后的宽，不可靠；窄条自己 shrink-0 + 内容自适应不被压。
       let barWidth = 0;
       if (minimal && bar) {
         barWidth = bar.offsetWidth + 4;
@@ -417,6 +418,9 @@ export function PanelPage() {
       const next = on
         ? [...current, key]
         : current.filter((item) => item !== key);
+      // 至少保留一个指标：取消最后一项时忽略操作，避免指标区整体
+      // 空掉（宽度/收纳逻辑都依赖至少一项）。
+      if (next.length === 0) return;
       void api
         .updateSettings({ ...settings, panelMetrics: next })
         .catch(() => undefined);
@@ -1286,49 +1290,40 @@ export function PanelPage() {
         {/* 指标区：按组呈现（推理性能 / 上下文与缓存 / 系统资源）。
             普通模式：每组一行定宽卡片（128px），组间分割线 + 组标签，
             窗口宽按卡片最多的组定（见宽度同步）；空组整组隐藏。
-            极简模式：每组一条窄带，带组短名，格间细竖线分隔。 */}
+            极简模式：所有选中指标合并成一行流，每格「短标签 + 数值 +
+            单位」同行基线对齐，无组名标签列、无进度条、无堆叠。 */}
         {minimal ? (
           <div
             ref={minimalRef}
-            className="flex shrink-0 flex-col gap-1 self-start rounded-[10px] border border-line bg-well/50 px-1 py-1 dark:bg-white/[0.03]"
+            className="flex w-max shrink-0 items-baseline gap-x-3 gap-y-1 self-start rounded-[10px] border border-line bg-well/50 px-2.5 py-1.5 dark:bg-white/[0.03]"
           >
-            {PANEL_METRIC_GROUPS.map((group) => {
-              const keys = group.keys.filter((key) =>
-                selectedMetrics.includes(key),
-              );
-              if (keys.length === 0) return null;
-              return (
-                <div key={group.id} className="flex items-center">
-                  <span className="w-[30px] flex-none pl-0.5 text-[9px] font-semibold tracking-[0.5px] text-ink3">
-                    {t(`panel.metricGroupsShort.${group.id}`)}
-                  </span>
-                  {keys.map((key, index) => (
-                    <PanelMinimalCell
-                      key={key}
-                      metricKey={key}
-                      label={t(`panel.metricNames.${key}`)}
-                      divider={index > 0}
-                      animatedPrefill={animatedPrefill}
-                      animatedDecode={animatedDecode}
-                      ttftInfo={ttftInfo}
-                      queueDepth={waitingCount}
-                      draftAcceptance={draftAcceptance}
-                      contextUsed={contextDisplay}
-                      ceiling={ceiling}
-                      ctxShare={ctxShare}
-                      systemMemory={systemMemory}
-                      totalMem={totalMem}
-                      memoryFraction={memoryFraction}
-                      kvRate={kvRate}
-                      kvPercent={kvPercent}
-                      savings={savingsInfo}
-                      swapInfo={swapInfo}
-                      systemReadings={systemReadings}
-                    />
-                  ))}
-                </div>
-              );
-            })}
+            {PANEL_METRIC_ORDER.filter((key) =>
+              selectedMetrics.includes(key),
+            ).map((key) => (
+              <PanelMinimalCell
+                key={key}
+                metricKey={key}
+                label={t(`panel.metricNamesShort.${key}`)}
+                animatedPrefill={animatedPrefill}
+                animatedDecode={animatedDecode}
+                prefillLive={prefill.isLive}
+                decodeLive={decode.isLive}
+                ttftInfo={ttftInfo}
+                queueDepth={waitingCount}
+                draftAcceptance={draftAcceptance}
+                contextUsed={contextDisplay}
+                ceiling={ceiling}
+                ctxShare={ctxShare}
+                systemMemory={systemMemory}
+                totalMem={totalMem}
+                memoryFraction={memoryFraction}
+                kvRate={kvRate}
+                kvPercent={kvPercent}
+                savings={savingsInfo}
+                swapInfo={swapInfo}
+                systemReadings={systemReadings}
+              />
+            ))}
           </div>
         ) : (
           <div className="flex shrink-0 flex-col gap-1.5">
@@ -1389,26 +1384,42 @@ export function PanelPage() {
 
         {/* 底部：活跃会话（卡片下方，有任务才出现、高度随任务数走）。
             退出按钮已移到头部左上角；透明度滑杆已移除（alpha 仍由设置同步）。
-            会话区占满窗口宽（极简/非极简一致），不与上方指标区对齐。 */}
+            会话区占满窗口宽（极简/非极简一致），不与上方指标区对齐。
+            极简模式：单行流——相位词 + 行首强调数字（预填态剩余时间
+            accent 橙 / 解码态 tok/s 绿 / 排队态灰色）+ 模型名截断 +
+            数据 + tok/s + 停止；去壳去标题去边框去进度条。
+            非极简：TraySessionList 壳 + 两行卡（PanelSessionItem）。 */}
         {activeRows.length > 0 ? (
-          <TraySessionList
-            maxVisible={Infinity}
-            title={t("overview.activeSessions")}
-            countLabel={
-              activeRows.some((row) => row.phase === "queued")
-                ? `${t("overview.inProgress", { count: activeRows.length })} · ${t("overview.queuedCount", { count: activeRows.filter((row) => row.phase === "queued").length })}`
-                : t("overview.inProgress", { count: activeRows.length })
-            }
-          >
-            {activeRows.map((row) => (
-              <PanelSessionItem
-                key={row.id}
-                row={row}
-                opacity={opacity}
-                onStop={(id) => void handleStopRequest(id)}
-              />
-            ))}
-          </TraySessionList>
+          minimal ? (
+            <div className="flex shrink-0 flex-col gap-1 self-stretch">
+              {activeRows.map((row) => (
+                <PanelMinimalSessionItem
+                  key={row.id}
+                  row={row}
+                  onStop={(id) => void handleStopRequest(id)}
+                />
+              ))}
+            </div>
+          ) : (
+            <TraySessionList
+              maxVisible={Infinity}
+              title={t("overview.activeSessions")}
+              countLabel={
+                activeRows.some((row) => row.phase === "queued")
+                  ? `${t("overview.inProgress", { count: activeRows.length })} · ${t("overview.queuedCount", { count: activeRows.filter((row) => row.phase === "queued").length })}`
+                  : t("overview.inProgress", { count: activeRows.length })
+              }
+            >
+              {activeRows.map((row) => (
+                <PanelSessionItem
+                  key={row.id}
+                  row={row}
+                  opacity={opacity}
+                  onStop={(id) => void handleStopRequest(id)}
+                />
+              ))}
+            </TraySessionList>
+          )
         ) : null}
       </div>
     </div>
@@ -1598,6 +1609,122 @@ function PanelSessionItem({
   );
 }
 
+/// 极简模式会话单行流：相位词 + 行首强调数字 + 模型名截断 + 数据 +
+/// tok/s + 停止按钮。预填态行首「剩余 Xs」accent 橙（行内唯一强调，
+/// 用户重点）；解码态 tok/s 升为行首 good 绿；排队态灰色待填。
+/// 无壳无标题无边框无进度条，与指标区一行流同风格。
+function PanelMinimalSessionItem({
+  row,
+  onStop,
+}: {
+  row: ActiveRow;
+  onStop: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const rawSpeed = row.phase === "prefill" ? row.prefillTps : row.decodeTps;
+  const animatedSpeed = useAnimatedNumber(rawSpeed, 220);
+
+  const phaseKey =
+    row.phase === "prefill"
+      ? "overview.phasePrefill"
+      : row.phase === "decode"
+        ? "overview.phaseDecode"
+        : "overview.phaseQueued";
+  const phaseTone: Tone =
+    row.phase === "prefill" ? "info" : row.phase === "decode" ? "good" : "neutral";
+  const phaseTextClass =
+    row.phase === "prefill"
+      ? "text-info"
+      : row.phase === "decode"
+        ? "text-good"
+        : "text-ink3";
+
+  // 行首强调数字：预填→剩余时间（accent）；解码→tok/s（good）；
+  // 排队→待填 token 数（灰）。
+  let hero: React.ReactNode;
+  if (row.phase === "prefill") {
+    hero = (
+      <span className="num shrink-0 text-[13px] font-semibold text-accent">
+        {row.prefillRemaining !== null
+          ? t("panel.sessionRemaining", { time: duration(row.prefillRemaining) })
+          : t("overview.prefilling")}
+      </span>
+    );
+  } else if (row.phase === "decode") {
+    hero = (
+      <span className="num shrink-0 font-mono text-[12px] font-semibold text-good">
+        {animatedSpeed ? rate(animatedSpeed) : "—"}
+        <span className="ml-0.5 text-[9px] font-normal text-ink3">t/s</span>
+      </span>
+    );
+  } else {
+    hero = (
+      <span className="num shrink-0 text-[11.5px] font-medium text-ink3">
+        {row.owedTokens !== null && row.owedTokens > 0
+          ? t("panel.sessionOwed", { count: tokens(row.owedTokens) })
+          : t("panel.sessionWaiting")}
+      </span>
+    );
+  }
+
+  // 行尾数据：预填→已填/总量；解码→已生成 token 数；排队无。
+  const dataText =
+    row.phase === "prefill"
+      ? row.promptProcessed !== null && row.promptTokens
+        ? `${tokens(row.promptProcessed)}/${tokens(row.promptTokens)}`
+        : null
+      : row.phase === "decode"
+        ? t("panel.sessionGenerated", { count: tokens(row.tokens) })
+        : null;
+  // 解码态 tok/s 已上行首，不重复；预填态保留速率。
+  const showTps = row.phase === "prefill" && animatedSpeed;
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, height: 0, transition: { duration: 0.14 } }}
+      className="flex items-center gap-2 rounded-[8px] px-1.5 py-[3px]"
+    >
+      <PulseDot
+        size={5.5}
+        color={statusToneColor[phaseTone]}
+        active={row.phase !== "queued"}
+      />
+      <span className={cx("w-[30px] shrink-0 text-[10px] font-semibold", phaseTextClass)}>
+        {t(phaseKey)}
+      </span>
+      {hero}
+      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink2">
+        {row.threadTitle ?? displayModel(row.model)}
+      </span>
+      {dataText ? (
+        <span className="num shrink-0 text-[10.5px] text-ink3">{dataText}</span>
+      ) : null}
+      {showTps ? (
+        <span className="num shrink-0 font-mono text-[10.5px] font-semibold text-ink2">
+          {rate(animatedSpeed)} t/s
+        </span>
+      ) : null}
+      {row.cancellable ? (
+        <button
+          type="button"
+          data-panel-hit
+          aria-label={t("overview.stopRequest")}
+          title={t("overview.stopRequest")}
+          onClick={() => onStop(row.id)}
+          className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-ink3 opacity-70 transition-all hover:bg-[color-mix(in_oklab,var(--bad)_12%,transparent)] hover:text-bad hover:opacity-100"
+        >
+          <Icon name="stop" size={10} weight="fill" />
+        </button>
+      ) : (
+        <span className="h-5 w-5 shrink-0" />
+      )}
+    </motion.div>
+  );
+}
+
 /// 悬浮窗指标磁贴：分组行里的一格，定宽 128px（窗口宽按卡片最多的组
 /// 定）。速率类带迷你曲线，占用类带进度条，温度超 85°C 变黄。
 /// 数据全部由 PanelPage 算好传入，本组件只负责呈现。
@@ -1684,11 +1811,12 @@ function PanelMetricTile({
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, prefill.isLive ? "text-accent" : "text-ink")}>
+          {/* 相位语义色与脉冲点/Pill 同口径：预填 info 蓝、解码 good 绿。 */}
+          <div className={cx(valueClass, prefill.isLive ? "text-info" : "text-ink")}>
             {animatedPrefill ? rate(animatedPrefill) : "—"}
             {animatedPrefill ? <span className={unitClass}>tok/s</span> : null}
           </div>
-          <Sparkline data={prefillSeries} live={prefill.isLive} height={18} />
+          <Sparkline data={prefillSeries} live={prefill.isLive} height={18} liveColor="var(--info)" />
         </>
       );
       break;
@@ -1696,19 +1824,36 @@ function PanelMetricTile({
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, "text-ink")}>
+          {/* 与预填对称：解码活跃时数字变 good 绿（预填是 accent 橙），
+              空闲回落 ink 白。 */}
+          <div className={cx(valueClass, decode.isLive ? "text-good" : "text-ink")}>
             {animatedDecode ? rate(animatedDecode) : "—"}
             {animatedDecode ? <span className={unitClass}>tok/s</span> : null}
           </div>
-          <Sparkline data={decodeSeries} live={decode.isLive} height={18} />
+          <Sparkline data={decodeSeries} live={decode.isLive} height={18} liveColor="var(--good)" />
         </>
       );
       break;
-    case "context":
+    case "context": {
+      // 上下文占用是负载指标，与内存同套色阶：≤70% 白 → 70–90%
+      // 白→黄 → >90% 黄→红；数字与进度条同色，无 ceiling 灰。
+      const ctxColor = (share: number): string => {
+        const v = Math.max(0, Math.min(1, share));
+        if (v <= 0.7) return "var(--ink)";
+        if (v <= 0.9) {
+          const t = (v - 0.7) / 0.2;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 0.9) / 0.1;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, "text-ink")}>
+          <div
+            className={cx(valueClass, !ceiling ? "text-ink3" : "")}
+            style={ceiling ? { color: ctxColor(ctxShare) } : undefined}
+          >
             {contextUsed > 0 ? tokens(contextUsed) : ceiling ? "0" : "—"}
             {ceiling ? (
               <span className={unitClass}>/ {tokensShort(ceiling)}</span>
@@ -1716,26 +1861,49 @@ function PanelMetricTile({
           </div>
           <div className={barClass}>
             <div
-              className="h-full rounded-full bg-[var(--info)] transition-[width] duration-300"
-              style={{ width: `${Math.max(2, ctxShare * 100)}%` }}
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.max(2, ctxShare * 100)}%`,
+                background: ceiling ? ctxColor(ctxShare) : "var(--ink3)",
+              }}
             />
           </div>
           <div className={subClass}>{ceiling ? ctxPercent : t("overview.unoccupied")}</div>
         </>
       );
       break;
-    case "memory":
+    }
+    case "memory": {
+      // 数字颜色随占用比例连续变化：≤70% ink 白 → 70–90% 白→黄插值
+      // → >90% 黄→红插值；无读数时 ink3 灰。与 cpuGpu/temps 同套 color-mix。
+      const memColor = (fraction: number): string => {
+        const v = Math.max(0, Math.min(1, fraction));
+        if (v <= 0.7) return "var(--ink)";
+        if (v <= 0.9) {
+          const t = (v - 0.7) / 0.2;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 0.9) / 0.1;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, "text-ink")}>
+          <div
+            className={cx(valueClass, !systemMemory ? "text-ink3" : "")}
+            style={systemMemory ? { color: memColor(memoryFraction) } : undefined}
+          >
             {systemMemory ? memory(systemMemory.usedBytes) : "—"}
             {totalMem > 0 ? <span className={unitClass}>/ {gb(totalMem)}</span> : null}
           </div>
           <div className={barClass}>
+            {/* 进度条与数字同套负载色阶（≤70% 白→黄→红），不再用品牌橙。 */}
             <div
-              className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
-              style={{ width: `${Math.max(2, memoryFraction * 100)}%` }}
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.max(2, memoryFraction * 100)}%`,
+                background: systemMemory ? memColor(memoryFraction) : "var(--ink3)",
+              }}
             />
           </div>
           <div className={subClass}>
@@ -1748,11 +1916,13 @@ function PanelMetricTile({
         </>
       );
       break;
+    }
     case "kv":
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, kvRate !== null ? "text-good" : "text-ink3")}>
+          {/* 颜色收敛：静态指标不配相位色，有数据白、无数据灰。 */}
+          <div className={cx(valueClass, kvRate !== null ? "text-ink" : "text-ink3")}>
             {kvPercent}
           </div>
           <div className={subClass}>
@@ -1769,7 +1939,7 @@ function PanelMetricTile({
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, savings.pricesSet ? "text-good" : "text-ink3")}>
+          <div className={cx(valueClass, savings.pricesSet ? "text-ink" : "text-ink3")}>
             {savings.pricesSet ? `¥${savings.yuan.toFixed(2)}` : "—"}
           </div>
           <div className={subClass}>
@@ -1814,7 +1984,7 @@ function PanelMetricTile({
       body = (
         <>
           <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, draftAcceptance !== null ? "text-good" : "text-ink3")}>
+          <div className={cx(valueClass, draftAcceptance !== null ? "text-ink" : "text-ink3")}>
             {draftAcceptance !== null ? `${Math.round(draftAcceptance * 100)}%` : "—"}
           </div>
           <div className={subClass}>{t("panel.draftHint")}</div>
@@ -1840,60 +2010,105 @@ function PanelMetricTile({
     case "cpuGpu": {
       const cpu = systemReadings?.cpuUsage;
       const gpu = systemReadings?.gpuUsage;
-      const hot =
-        (cpu !== null && cpu !== undefined && cpu > 80) ||
-        (gpu !== null && gpu !== undefined && gpu > 80);
+      // 卡片内左右分半：各自微型标签 + 数字 + 进度条，数字与条一一对应；
+      // 顶部不再有总标签（左右半标签已承担标识），卡片整体尺寸不变。
+      const halfLabelClass = "truncate text-[10px] text-ink3";
+      const halfValueClass =
+        "num mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-[-0.02em]";
+      const halfUnitClass = "ml-0.5 text-[9.5px] font-normal text-ink3";
+      const halfBarClass = "mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-white/8";
+      // 颜色与内存卡片同口径，随占用比例连续变化：≤50% ink 白 →
+      // 50–75% 白→黄插值 → >75% 黄→红插值；数字与进度条同色，
+      // 无读数时保持 ink3 灰。
+      const usageColor = (value: number): string => {
+        const v = Math.max(0, Math.min(100, value));
+        if (v <= 50) return "var(--ink)";
+        if (v <= 75) {
+          const t = (v - 50) / 25;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 75) / 25;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
+      const renderHalf = (
+        name: string,
+        reading: number | null | undefined,
+      ) => {
+        const has = reading !== null && reading !== undefined;
+        const color = has ? usageColor(reading) : null;
+        return (
+          <div className="min-w-0">
+            <div className={halfLabelClass}>{name}</div>
+            <div
+              className={cx(halfValueClass, !has ? "text-ink3" : "")}
+              style={color ? { color } : undefined}
+            >
+              {has ? Math.round(reading) : "—"}
+              <span className={halfUnitClass}>%</span>
+            </div>
+            <div className={halfBarClass}>
+              <div
+                className="h-full rounded-full transition-[width] duration-300"
+                style={{
+                  width: `${Math.max(2, reading ?? 0)}%`,
+                  background: color ?? "var(--ink3)",
+                }}
+              />
+            </div>
+          </div>
+        );
+      };
       body = (
-        <>
-          <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, cpu === null && gpu === null ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
-            {cpu !== null && cpu !== undefined ? Math.round(cpu) : "—"}
-            <span className={unitClass}>%</span>
-            <span className="text-ink3"> · </span>
-            {gpu !== null && gpu !== undefined ? Math.round(gpu) : "—"}
-            <span className={unitClass}>%</span>
-          </div>
-          <div className="flex gap-1">
-            <div className={cx(barClass, "flex-1")}>
-              <div
-                className="h-full rounded-full transition-[width] duration-300"
-                style={{
-                  width: `${Math.max(2, cpu ?? 0)}%`,
-                  background: cpu !== null && cpu !== undefined && cpu > 80 ? "var(--warn)" : "var(--accent)",
-                }}
-              />
-            </div>
-            <div className={cx(barClass, "flex-1")}>
-              <div
-                className="h-full rounded-full transition-[width] duration-300"
-                style={{
-                  width: `${Math.max(2, gpu ?? 0)}%`,
-                  background: gpu !== null && gpu !== undefined && gpu > 80 ? "var(--warn)" : "var(--accent)",
-                }}
-              />
-            </div>
-          </div>
-        </>
+        <div className="grid grid-cols-2 gap-2">
+          {renderHalf("CPU", cpu)}
+          {renderHalf("GPU", gpu)}
+        </div>
       );
       break;
     }
     case "temps": {
       const cpuTemp = systemReadings?.cpuTempC;
       const gpuTemp = systemReadings?.gpuTempC;
-      const hot =
-        (cpuTemp !== null && cpuTemp !== undefined && cpuTemp > 85) ||
-        (gpuTemp !== null && gpuTemp !== undefined && gpuTemp > 85);
-      body = (
-        <>
-          <div className={labelClass}>{label}</div>
-          <div className={cx(valueClass, cpuTemp === null && gpuTemp === null ? "text-ink3" : hot ? "text-warn" : "text-ink")}>
-            {cpuTemp !== null && cpuTemp !== undefined ? Math.round(cpuTemp) : "—"}
-            <span className={unitClass}>°</span>
-            <span className="text-ink3"> · </span>
-            {gpuTemp !== null && gpuTemp !== undefined ? Math.round(gpuTemp) : "—"}
-            <span className={unitClass}>°C</span>
+      // 与 cpuGpu 卡片同构：卡片内左右分半，各自微型标签 + 数字，无顶部总标签。
+      const halfLabelClass = "truncate text-[10px] text-ink3";
+      const halfValueClass =
+        "num mt-0.5 truncate text-[16px] font-semibold leading-tight tracking-[-0.02em]";
+      const halfUnitClass = "ml-0.5 text-[9.5px] font-normal text-ink3";
+      // 温度数字颜色随数值连续变化：<60°C ink 白 → 60–85°C 白→黄插值 → >85°C 黄→红插值；
+      // 无读数时保持 ink3 灰。上限按 100°C 顶格（插值基准）。
+      const tempColor = (value: number): string => {
+        const v = Math.max(0, Math.min(100, value));
+        if (v <= 60) return "var(--ink)";
+        if (v <= 85) {
+          const t = (v - 60) / 25;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 85) / 15;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
+      const renderTempHalf = (
+        name: string,
+        reading: number | null | undefined,
+      ) => {
+        const has = reading !== null && reading !== undefined;
+        return (
+          <div className="min-w-0">
+            <div className={halfLabelClass}>{name}</div>
+            <div
+              className={cx(halfValueClass, !has ? "text-ink3" : "")}
+              style={has ? { color: tempColor(reading) } : undefined}
+            >
+              {has ? Math.round(reading) : "—"}
+              <span className={halfUnitClass}>°C</span>
+            </div>
           </div>
-        </>
+        );
+      };
+      body = (
+        <div className="grid grid-cols-2 gap-2">
+          {renderTempHalf("CPU", cpuTemp)}
+          {renderTempHalf("GPU", gpuTemp)}
+        </div>
       );
       break;
     }
@@ -1907,10 +2122,13 @@ function Sparkline({
   data,
   live,
   height,
+  liveColor = "var(--accent)",
 }: {
   data: number[];
   live: boolean;
   height: number;
+  /// 活跃时曲线颜色：预填 accent 橙、解码 good 绿，与各自数字同色。
+  liveColor?: string;
 }) {
   if (data.length < 2) {
     return <div style={{ height }} />;
@@ -1934,7 +2152,7 @@ function Sparkline({
       <polyline
         points={points}
         fill="none"
-        stroke={live ? "var(--accent)" : "var(--ink3)"}
+        stroke={live ? liveColor : "var(--ink3)"}
         strokeWidth="1.5"
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -1944,15 +2162,15 @@ function Sparkline({
   );
 }
 
-/// 极简模式单行窄条里的一格：左侧标签垂直居中，右侧两行（上行数值+单位、
-/// 下行进度条——只有上下文/内存/CPU/GPU 有，条宽贴合数值不铺满）。格子
-/// 内容自适应宽，格间细竖线分隔。
+/// 极简模式一行流里的一格：短标签 + 数值 + 单位同行基线对齐，无堆叠
+/// 无进度条。格子内容自适应宽，格距由容器 gap 控制。
 function PanelMinimalCell({
   metricKey,
   label,
-  divider,
   animatedPrefill,
   animatedDecode,
+  prefillLive,
+  decodeLive,
   ttftInfo,
   queueDepth,
   draftAcceptance,
@@ -1970,9 +2188,12 @@ function PanelMinimalCell({
 }: {
   metricKey: PanelMetricKey;
   label: string;
-  divider: boolean;
   animatedPrefill: number | null;
   animatedDecode: number | null;
+  /// 相位是否活跃：与数字显示解耦（显示回退最后非零读数，
+  /// 颜色必须用 isLive 判断）。
+  prefillLive: boolean;
+  decodeLive: boolean;
   ttftInfo: { p95Ms: number | null; p50Ms: number | null; count: number };
   queueDepth: number;
   draftAcceptance: number | null;
@@ -1998,62 +2219,76 @@ function PanelMinimalCell({
     gpuTempC: number | null;
   } | null;
 }) {
-  const cellClass = cx(
-    "flex items-center gap-[5px] px-2 whitespace-nowrap",
-    divider && "border-l border-line/70",
-  );
-  const labelClass = "flex-none text-[9.5px] text-ink3";
-  const stackClass = "flex flex-col justify-center gap-[2px]";
-  const topClass = "flex items-baseline gap-[3px]";
-  const valueClass = "text-[12.5px] font-bold";
+  const cellClass = "flex items-baseline gap-1 whitespace-nowrap";
+  const labelClass = "flex-none text-[9px] text-ink3";
+  const valueClass = "text-[12px] font-semibold tabular-nums tracking-[-0.01em]";
   const unitClass = "text-[9px] font-normal text-ink3";
-  const barClass = "h-[3px] overflow-hidden rounded-full bg-white/10";
 
   let value: React.ReactNode;
   let unit: React.ReactNode = null;
   let valueClass2 = valueClass;
-  let bar: React.ReactNode = null;
+  let valueStyle: React.CSSProperties | undefined;
   switch (metricKey) {
-    case "prefill":
+    case "prefill": {
+      // 颜色用 isLive 判断（与数字显示解耦）：prefillDisplay 回退到
+      // 最后非零读数，animatedPrefill 空闲后仍非 null，不能用它判相位。
       value = animatedPrefill ? rate(animatedPrefill) : "—";
       unit = animatedPrefill ? <span className={unitClass}>t/s</span> : null;
-      valueClass2 = cx(valueClass, animatedPrefill ? "text-accent" : "text-ink3");
+      // 相位语义色与非极简直同口径：预填 info 蓝、解码 good 绿；
+      // 空闲回归白。
+      valueClass2 = cx(valueClass, prefillLive ? "text-info" : "text-ink");
       break;
+    }
     case "decode":
       value = animatedDecode ? rate(animatedDecode) : "—";
       unit = animatedDecode ? <span className={unitClass}>t/s</span> : null;
+      valueClass2 = cx(valueClass, decodeLive ? "text-good" : "text-ink");
       break;
-    case "context":
+    case "context": {
+      // 与非极简直同口径：上下文占用是负载指标，≤70% 白 → 70–90%
+      // 白→黄 → >90% 黄→红；无 ceiling 灰。
+      const ctxColor = (share: number): string => {
+        const v = Math.max(0, Math.min(1, share));
+        if (v <= 0.7) return "var(--ink)";
+        if (v <= 0.9) {
+          const t = (v - 0.7) / 0.2;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 0.9) / 0.1;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
       value = contextUsed > 0 ? tokens(contextUsed) : ceiling ? "0" : "—";
       unit = ceiling ? <span className={unitClass}>/{tokensShort(ceiling)}</span> : null;
-      bar = (
-        <span className={barClass} style={{ width: 52 }}>
-          <span
-            className="block h-full rounded-full bg-[var(--info)] transition-[width] duration-300"
-            style={{ width: `${Math.max(2, ctxShare * 100)}%` }}
-          />
-        </span>
-      );
+      valueClass2 = cx(valueClass, !ceiling ? "text-ink3" : "");
+      valueStyle = ceiling ? { color: ctxColor(ctxShare) } : undefined;
       break;
-    case "memory":
+    }
+    case "memory": {
+      // 与非极简直同口径：数字颜色随占用比例连续变化，≤70% ink 白 →
+      // 70–90% 白→黄插值 → >90% 黄→红插值；无读数 ink3 灰。
+      const memColor = (fraction: number): string => {
+        const v = Math.max(0, Math.min(1, fraction));
+        if (v <= 0.7) return "var(--ink)";
+        if (v <= 0.9) {
+          const t = (v - 0.7) / 0.2;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 0.9) / 0.1;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
       value = systemMemory ? memory(systemMemory.usedBytes) : "—";
       unit = totalMem > 0 ? <span className={unitClass}>/{gb(totalMem)}</span> : null;
-      bar = (
-        <span className={barClass} style={{ width: 52 }}>
-          <span
-            className="block h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
-            style={{ width: `${Math.max(2, memoryFraction * 100)}%` }}
-          />
-        </span>
-      );
+      valueClass2 = cx(valueClass, !systemMemory ? "text-ink3" : "");
+      valueStyle = systemMemory ? { color: memColor(memoryFraction) } : undefined;
       break;
+    }
     case "kv":
       value = kvPercent;
-      valueClass2 = cx(valueClass, kvRate !== null ? "text-good" : "text-ink3");
+      valueClass2 = cx(valueClass, kvRate !== null ? "text-ink" : "text-ink3");
       break;
     case "savings":
       value = savings.pricesSet ? `¥${savings.yuan.toFixed(2)}` : "—";
-      valueClass2 = cx(valueClass, savings.pricesSet ? "text-good" : "text-ink3");
+      valueClass2 = cx(valueClass, savings.pricesSet ? "text-ink" : "text-ink3");
       break;
     case "ttft":
       value = ttftInfo.p95Ms !== null ? `${(ttftInfo.p95Ms / 1000).toFixed(1)}s` : "—";
@@ -2065,7 +2300,7 @@ function PanelMinimalCell({
       break;
     case "draft":
       value = draftAcceptance !== null ? `${Math.round(draftAcceptance * 100)}%` : "—";
-      valueClass2 = cx(valueClass, draftAcceptance !== null ? "text-good" : "text-ink3");
+      valueClass2 = cx(valueClass, draftAcceptance !== null ? "text-ink" : "text-ink3");
       break;
     case "swap":
       value = swapInfo && swapInfo.usedBytes > 0 ? memory(swapInfo.usedBytes) : "0";
@@ -2077,37 +2312,63 @@ function PanelMinimalCell({
     case "cpuGpu": {
       const cpu = systemReadings?.cpuUsage;
       const gpu = systemReadings?.gpuUsage;
-      const hot =
-        (cpu !== null && cpu !== undefined && cpu > 80) ||
-        (gpu !== null && gpu !== undefined && gpu > 80);
-      value =
-        cpu !== null && cpu !== undefined
-          ? `${Math.round(cpu)}% · ${gpu !== null && gpu !== undefined ? Math.round(gpu) : "—"}%`
-          : gpu !== null && gpu !== undefined
-            ? `—% · ${Math.round(gpu)}%`
-            : "—";
-      valueClass2 = cx(
-        valueClass,
-        cpu === null && gpu === null ? "text-ink3" : hot ? "text-warn" : "text-ink",
+      // 与非极简直同口径，CPU/GPU 各自独立着色：≤50% ink 白 →
+      // 50–75% 白→黄插值 → >75% 黄→红插值；无读数的半边 ink3 灰。
+      const usageColor = (value: number): string => {
+        const v = Math.max(0, Math.min(100, value));
+        if (v <= 50) return "var(--ink)";
+        if (v <= 75) {
+          const t = (v - 50) / 25;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 75) / 25;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
+      const hasCpu = cpu !== null && cpu !== undefined;
+      const hasGpu = gpu !== null && gpu !== undefined;
+      value = (
+        <>
+          <span style={{ color: hasCpu ? usageColor(cpu) : "var(--ink3)" }}>
+            {hasCpu ? Math.round(cpu) : "—"}%
+          </span>
+          <span className="text-ink3"> · </span>
+          <span style={{ color: hasGpu ? usageColor(gpu) : "var(--ink3)" }}>
+            {hasGpu ? Math.round(gpu) : "—"}%
+          </span>
+        </>
       );
+      valueClass2 = valueClass;
       break;
     }
     case "temps": {
       const cpuTemp = systemReadings?.cpuTempC;
       const gpuTemp = systemReadings?.gpuTempC;
-      const hot =
-        (cpuTemp !== null && cpuTemp !== undefined && cpuTemp > 85) ||
-        (gpuTemp !== null && gpuTemp !== undefined && gpuTemp > 85);
-      value =
-        cpuTemp !== null && cpuTemp !== undefined
-          ? `${Math.round(cpuTemp)}° · ${gpuTemp !== null && gpuTemp !== undefined ? Math.round(gpuTemp) : "—"}°`
-          : gpuTemp !== null && gpuTemp !== undefined
-            ? `—° · ${Math.round(gpuTemp)}°`
-            : "—";
-      valueClass2 = cx(
-        valueClass,
-        cpuTemp === null && gpuTemp === null ? "text-ink3" : hot ? "text-warn" : "text-ink",
+      // 与非极简直同口径，CPU/GPU 温度各自独立着色：
+      // ≤60°C ink 白 → 60–85°C 白→黄插值 → >85°C 黄→红插值。
+      const tempColor = (value: number): string => {
+        const v = Math.max(0, Math.min(100, value));
+        if (v <= 60) return "var(--ink)";
+        if (v <= 85) {
+          const t = (v - 60) / 25;
+          return `color-mix(in oklab, var(--ink) ${Math.round((1 - t) * 100)}%, var(--warn))`;
+        }
+        const t = (v - 85) / 15;
+        return `color-mix(in oklab, var(--warn) ${Math.round((1 - t) * 100)}%, var(--bad))`;
+      };
+      const hasCpu = cpuTemp !== null && cpuTemp !== undefined;
+      const hasGpu = gpuTemp !== null && gpuTemp !== undefined;
+      value = (
+        <>
+          <span style={{ color: hasCpu ? tempColor(cpuTemp) : "var(--ink3)" }}>
+            {hasCpu ? Math.round(cpuTemp) : "—"}°
+          </span>
+          <span className="text-ink3"> · </span>
+          <span style={{ color: hasGpu ? tempColor(gpuTemp) : "var(--ink3)" }}>
+            {hasGpu ? Math.round(gpuTemp) : "—"}°
+          </span>
+        </>
       );
+      valueClass2 = valueClass;
       break;
     }
   }
@@ -2115,13 +2376,10 @@ function PanelMinimalCell({
   return (
     <span className={cellClass}>
       <span className={labelClass}>{label}</span>
-      <span className={stackClass}>
-        <span className={topClass}>
-          <span className={valueClass2}>{value}</span>
-          {unit}
-        </span>
-        {bar}
+      <span className={valueClass2} style={valueStyle}>
+        {value}
       </span>
+      {unit}
     </span>
   );
 }
